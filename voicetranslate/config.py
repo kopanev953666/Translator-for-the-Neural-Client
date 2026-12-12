@@ -70,6 +70,8 @@ class Settings:
     installed_version: str = ""       # version of the installed .exe that last ran (see after_install)
     update_check: bool = True         # look for a newer version on GitHub once at start
     update_skip: str = ""             # a version the user chose to skip («Пропустить эту версию»)
+    first_run_at: int = 0             # unix time the donation week is counted from; 0 — not yet
+    donate_reminder_done: bool = False  # the one-time donation reminder was answered
 
 
 def after_install(s: Settings, version: str) -> Settings | None:

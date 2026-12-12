@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from . import autostart, pipeline
+from . import autostart, donate, pipeline
 from .audio import Recorder
 from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, load_settings, save_settings
 from .errors import InsertError, VTError
@@ -697,6 +697,72 @@ class UpdateWindow:
             pass
 
 
+class DonateWindow:
+    """The one-time reminder about donations, bottom-right. «✕» closes it; like the other messages it goes
+    away after WELCOME_MS and waits while the mouse is over it."""
+
+    def __init__(self, root, on_support: Callable[[], None], on_never: Callable[[], None]):
+        import tkinter as tk
+        self.root = root
+        w = self.win = tk.Toplevel(root)
+        w.withdraw()
+        w.overrideredirect(True)
+        w.attributes("-topmost", True)
+        w.configure(bg=BG, highlightthickness=1, highlightbackground="#3c4043")
+        pad = dict(bg=BG, anchor="w", justify="left", wraplength=400)
+        head = tk.Frame(w, bg=BG)
+        head.pack(fill="x", padx=12, pady=(10, 2))
+        close = tk.Label(head, text="✕", bg=BG, fg=MUTED, font=("Segoe UI", 10), cursor="hand2", padx=4)
+        close.pack(side="right")
+        close.bind("<ButtonRelease-1>", lambda e: self.hide())
+        tk.Label(head, text=donate.TITLE, font=("Segoe UI", 10, "bold"), fg=OK, bg=BG, anchor="w").pack(
+            side="left")
+        tk.Label(w, text=donate.BODY, font=("Segoe UI", 10), fg=FG, **pad).pack(fill="x", padx=12, pady=(0, 8))
+        buttons = tk.Frame(w, bg=BG)
+        buttons.pack(fill="x", padx=12, pady=(0, 6))
+        for text, cmd, bg, fg in ((donate.LINK_TEXT, on_support, "#8ab4f8", "#202124"),
+                                  (donate.NEVER_TEXT, on_never, "#3c4043", FG)):
+            b = tk.Label(buttons, text=text, bg=bg, fg=fg, font=("Segoe UI", 9), padx=10, pady=3, cursor="hand2")
+            b.pack(side="left", padx=(0, 6))
+            b.bind("<ButtonRelease-1>", lambda e, cmd=cmd: cmd())
+        tk.Label(w, text=donate.HINT, font=("Segoe UI", 9), fg=MUTED, **pad).pack(fill="x", padx=12, pady=(0, 10))
+        w.bind("<Enter>", lambda e: self._schedule_hide(None))
+        w.bind("<Leave>", lambda e: self._schedule_hide(HOVER_LEAVE_MS) if e.widget is w else None)
+        self._timer = None
+        self.visible = False
+
+    def show(self) -> None:
+        self.win.update_idletasks()
+        width = max(320, self.win.winfo_reqwidth())
+        height = self.win.winfo_reqheight()
+        left, top, right, bottom = _work_area(self.root)
+        self.win.geometry(f"{width}x{height}+{right - width - 16}+{bottom - height - 16}")
+        self.win.deiconify()
+        _make_no_activate(self.win)
+        self.win.lift()
+        self.visible = True
+        self._schedule_hide(WELCOME_MS)
+
+    def _schedule_hide(self, ms: int | None) -> None:
+        if self._timer is not None:
+            self.root.after_cancel(self._timer)
+            self._timer = None
+        if ms and self.visible:
+            self._timer = self.root.after(ms, self.hide)
+
+    def hide(self) -> None:
+        self._schedule_hide(None)
+        self.visible = False
+        self.win.withdraw()
+
+    def destroy(self) -> None:
+        self.visible = False
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+
+
 class TextWindow:
     """Typed-text input. Ctrl+Enter — translate and paste, Esc — close."""
 
@@ -1018,6 +1084,11 @@ class SettingsWindow:
 
         btns = ttk.Frame(w, padding=(14, 10, 14, 14))
         btns.pack(fill="x")
+        ttk.Label(btns, text=donate.FREE_TEXT, foreground=MUTED).pack(side="left")
+        link = ttk.Label(btns, text=donate.LINK_TEXT, foreground="#1a73e8", cursor="hand2",
+                         font=("Segoe UI", 9, "underline"))
+        link.pack(side="left", padx=(6, 0))
+        link.bind("<ButtonRelease-1>", lambda e: donate.open_page())
         ttk.Button(btns, text="Отмена", command=self.close).pack(side="right")
         self.save_btn = ttk.Button(btns, text="Сохранить", command=self.save)
         self.save_btn.pack(side="right", padx=6)
@@ -1224,6 +1295,7 @@ class App:
                                notify=self._speech_note)
         self._reply_window = None
         self._update_window: UpdateWindow | None = None
+        self._donate_window: DonateWindow | None = None
         self._update = None            # the newer release found on GitHub (updater.Update)
         self._updating = False
         self._last_update_check: float | None = None     # time.time() of the last automatic check
@@ -1435,6 +1507,7 @@ class App:
             item(lambda i: "Скрыть строку ввода" if self.controller.settings.float_button
                  else "Показать строку ввода",
                  lambda icon, i: self.post(self.set_button_visible, not self.controller.settings.float_button)),
+            item(donate.LINK_TEXT, lambda icon, i: donate.open_page()),
             pystray.Menu.SEPARATOR,
             item("Выход", lambda icon, i: self.post(self.quit)),
         )
@@ -1482,6 +1555,38 @@ class App:
         if updater.check_due(self._last_update_check, now):
             self._last_update_check = now
             self.check_updates()
+
+    # --- donation reminder ---
+    def _donate_tick(self) -> None:
+        """Once, a week after the first start. Never over a recording or the update offer: next hour then."""
+        import time
+        if self.controller.settings.donate_reminder_done or self._donate_window is not None:
+            return
+        new, due = donate.check_reminder(self.controller.settings, time.time())
+        if new is not None:
+            self._save_quietly(new)
+        busy = self.controller.state != "idle" or self._updating or (
+            self._update_window is not None and self._update_window.visible)
+        if due and not busy:
+            # marked before showing: once means once, even if the window is ignored or the program is closed
+            self._save_quietly(replace(self.controller.settings, donate_reminder_done=True))
+            self.show_donate_reminder()
+            return
+        self.root.after(donate.CHECK_TICK_MS, self._donate_tick)
+
+    def show_donate_reminder(self) -> None:
+        self._donate_window = DonateWindow(self.root, on_support=self._donate_support,
+                                           on_never=self._close_donate_window)
+        self._donate_window.show()
+
+    def _donate_support(self) -> None:
+        donate.open_page()
+        self._close_donate_window()
+
+    def _close_donate_window(self) -> None:
+        if self._donate_window is not None:
+            self._donate_window.destroy()
+            self._donate_window = None
 
     # --- updates from GitHub ---
     def check_updates(self, report: Callable[[str, bool], None] | None = None) -> None:
@@ -1563,6 +1668,7 @@ class App:
 
     def run(self) -> None:
         self.start()
+        self.root.after(donate.CHECK_DELAY_MS, self._donate_tick)    # not in selftest: it saves settings
         self.root.mainloop()
 
     def quit(self) -> None:
@@ -1586,6 +1692,8 @@ class App:
                 self._reply_window.destroy()
             if self._update_window is not None:
                 self._update_window.destroy()
+            if self._donate_window is not None:
+                self._donate_window.destroy()
         except Exception:
             pass
         try:
@@ -1601,6 +1709,7 @@ class App:
             self.text_window.show()
             self.open_settings()
             self.status.show_result("Привет", "Hello", "самопроверка", None)
+            self.show_donate_reminder()
             self.button.show()
             self.button.append_text("Привет, это самопроверка строки ввода")
             self.button.set_state("recording")

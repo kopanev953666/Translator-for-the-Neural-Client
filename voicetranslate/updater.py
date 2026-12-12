@@ -166,5 +166,5 @@ def start_installer(path: Path) -> None:
         os.startfile(str(path))            # ShellExecute: shows the admin prompt the installer asks for
     except OSError as e:
         log.info("installer not started: %s", e)
-        raise VTError("Установщик не запустился (возможно, отказ в разрешении администратора). "
+        raise VTError("Установщик не запустился. "
                       f"Его можно запустить вручную: {path}") from None
