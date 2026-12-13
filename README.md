@@ -196,7 +196,7 @@ Windows может предупредить, что издатель неизв�
 
 ## Поддержать автора
 
-Программа бесплатная, все функции доступны без оплаты. Если она помогает, можно перевести любую сумму на Boosty: **[поддержать автора](https://boosty.to/kopanev_a/donate)**. Boosty попросит войти в свой аккаунт.
+Для личного некоммерческого использования программа бесплатна, все функции доступны без оплаты. Если она помогает, можно перевести любую сумму на Boosty: **[поддержать автора](https://boosty.to/kopanev_a/donate)**. Boosty попросит войти в свой аккаунт.
 
 Та же ссылка есть в меню значка в трее и внизу окна настроек. Через неделю после первого запуска программа один раз напомнит о ней в небольшом окне; окно само закрывается через 20 секунд (пока на нём мышь — ждёт) и больше не появляется.
 
@@ -221,11 +221,17 @@ Windows может предупредить, что издатель неизв�
 
 ## Лицензия
 
-MIT — программу и её код можно свободно использовать, изменять и распространять, сохраняя файл [LICENSE](LICENSE).
+С версии 1.0.40 программа распространяется по лицензии [PolyForm Strict 1.0.0](LICENSE). Коротко:
+
+- **Можно:** бесплатно пользоваться программой в личных некоммерческих целях (для себя, учёбы, хобби), а также учебным, благотворительным, научным и государственным организациям.
+- **Нельзя:** использовать её в коммерческой работе, изменять её, распространять копии (в том числе выкладывать установщик на другие сайты) и делать на её основе свои программы. Делиться можно ссылкой на эту страницу.
+- **Для коммерческого использования** нужно отдельное разрешение — напишите автору через [Issues](https://github.com/kopanev953666/voice-translate/issues).
+
+Это краткий пересказ; юридически действует только текст в файле [LICENSE](LICENSE).
 
 ## In English
 
-Translator for the Neural Client (formerly Voice Translate) is a free program for Windows 10/11. It lets you work with Claude Desktop in your own language while Claude itself works in English.
+Translator for the Neural Client (formerly Voice Translate) is a program for Windows 10/11, free for personal, non-commercial use. It lets you work with Claude Desktop in your own language while Claude itself works in English.
 
 - **Your language → English in Claude.** Press a hotkey and speak, or type in a small input bar that stays on top of all windows. The program translates the text into English and puts it into the Claude Desktop input box. You send it yourself: the program never presses Enter.
 - **Claude's replies → your language.** The «💬» button translates Claude's replies with the program's own translator, so no Claude tokens are spent. Headings, lists, tables, links and code keep their formatting.
@@ -316,4 +322,8 @@ The microphone records only when you start a recording. Claude's replies are rea
 
 ### Support the author
 
-The program is free, and all features are available without payment. If it helps you, you can send any amount on Boosty: **[support the author](https://boosty.to/kopanev_a/donate)**. Boosty will ask you to sign in.
+For personal, non-commercial use the program is free, and all features are available without payment. If it helps you, you can send any amount on Boosty: **[support the author](https://boosty.to/kopanev_a/donate)**. Boosty will ask you to sign in.
+
+### License
+
+From version 1.0.40 the program is licensed under [PolyForm Strict 1.0.0](LICENSE). In short: you may use it for free for personal, non-commercial purposes (and so may educational, charitable, research and government organizations). You may not use it in commercial work, change it, share copies (including uploading the installer elsewhere) or build your own programs on it; share a link to this page instead. For commercial use, ask the author via [Issues](https://github.com/kopanev953666/voice-translate/issues). Only the text in [LICENSE](LICENSE) is legally binding.
