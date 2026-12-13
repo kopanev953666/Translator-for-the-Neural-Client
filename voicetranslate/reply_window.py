@@ -10,7 +10,7 @@ import logging
 import time
 from typing import Callable
 
-from .reply_render import render
+from .reply_render import render, without_box_marks
 from .reply_translate import speakable
 
 log = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ BTN_HOVER = "#4a4a4a"
 LINK = "#8ab4f8"
 RULE = "#4a4a4a"
 QUOTE_BAR = "#5a5a5a"
+BOX_BG = "#2e2e2e"             # Claude's next-step box
 WIDTH = 640
 MAX_HEIGHT_SHARE = 0.55        # of the work area height
 SPEAK_START_GRACE = 2.0        # seconds: Windows starts the voice a moment after Speak()
@@ -87,14 +88,15 @@ class ReplyWindow:
         self.footer.pack(side="bottom", fill="x", padx=round(12 * k), pady=(round(2 * k), round(4 * k)))
         self._edge(w, "w", width=edge).pack(side="left", fill="y")
         self._edge(w, "e", width=edge).pack(side="right", fill="y")
-        body = tk.Frame(w, bg=BG)
+        body = self._body = tk.Frame(w, bg=BG)
         body.pack(fill="both", expand=True)
+        self._box_widget = None    # Claude's next-step box: pinned under the text, always in view
         self.text = tk.Text(body, wrap="word", bg=BG, fg=FG, font=body_font, bd=0, highlightthickness=0,
                             padx=round(12 * k), pady=round(8 * k), insertbackground=BG, cursor="arrow",
                             spacing1=round(2 * k), spacing3=round(2 * k))
-        sb = tk.Scrollbar(body, command=self.text.yview)
-        self.text.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
+        sb = self._sb = tk.Scrollbar(body, command=self.text.yview)
+        self._sb_shown = False
+        self.text.configure(yscrollcommand=self._on_scroll)     # the scroll bar is shown only when needed
         self.text.pack(side="left", fill="both", expand=True)
         t = self.text
         t.tag_configure("code", background=CODE_BG)
@@ -251,6 +253,32 @@ class ReplyWindow:
         self._wheel_scrolls_text(frame)
         return frame
 
+    def _box(self, parent, recap: str, ask: str, options: list[str]):
+        """Claude's next-step box, drawn like in Claude: a framed panel with the recap, the question in bold
+        and the answer buttons as labels (the first one highlighted, as Claude's recommended answer)."""
+        import tkinter as tk
+        k = self.k
+        frame = tk.Frame(parent, bg=BOX_BG, highlightthickness=1, highlightbackground=RULE, bd=0)
+        wrap = self._inner_width() - round(28 * k)
+        pad = dict(padx=round(12 * k), anchor="w")
+        tk.Frame(frame, bg=BOX_BG, width=self._inner_width() - round(4 * k), height=1).pack()   # full text width
+        if recap:
+            tk.Label(frame, text=recap, bg=BOX_BG, fg=FG, font=("Segoe UI", 10), justify="left", anchor="w",
+                     wraplength=wrap).pack(fill="x", pady=(round(10 * k), round(4 * k)), **pad)
+        if ask:
+            tk.Label(frame, text=ask, bg=BOX_BG, fg=FG, font=("Segoe UI", 10, "bold"), justify="left", anchor="w",
+                     wraplength=wrap).pack(fill="x", pady=(round(6 * k), round(4 * k)), **pad)
+        if options:
+            row = tk.Frame(frame, bg=BOX_BG)
+            row.pack(fill="x", pady=(round(4 * k), 0), **pad)
+            for n, label in enumerate(options):
+                first = n == 0
+                tk.Label(row, text=label, bg=FG if first else BTN_BG, fg=BG if first else FG,
+                         font=("Segoe UI", 9), padx=round(10 * k), pady=round(3 * k)).pack(side="left", padx=(0, round(8 * k)))
+        tk.Frame(frame, bg=BOX_BG, height=round(10 * k)).pack(fill="x")
+        self._wheel_scrolls_text(frame)
+        return frame
+
     def _set_body(self, items: list[tuple]) -> None:
         import tkinter as tk
         t = self.text
@@ -258,6 +286,10 @@ class ReplyWindow:
         for w in self._tables:
             w.destroy()
         self._tables = []
+        if self._box_widget is not None:
+            self._box_widget.destroy()
+            self._box_widget = None
+        box = None
         t.delete("1.0", "end")
         for item in items:
             if item[0] == "text":
@@ -278,6 +310,8 @@ class ReplyWindow:
                     t.insert("end", "\n")
                 t.window_create("end", window=frame, padx=0, pady=round(4 * self.k))
                 t.insert("end", "\n")
+            elif item[0] == "box":
+                box = item
             elif item[0] == "hr":
                 rule = tk.Frame(t, bg=RULE, height=max(1, round(self.k)), width=self._inner_width())
                 self._wheel_scrolls_text(rule)
@@ -287,6 +321,14 @@ class ReplyWindow:
                 t.window_create("end", window=rule, pady=round(6 * self.k))
                 t.insert("end", "\n")
         t.delete("end-2c", "end-1c") if t.get("end-2c", "end-1c") == "\n" else None
+        if box is not None:
+            import tkinter as tk
+            while t.get("end-2c", "end-1c") == "\n":       # the blank lines that stood before the box
+                t.delete("end-2c", "end-1c")
+            holder = self._box_widget = tk.Frame(self.win, bg=BG)
+            self._box(holder, box[1], box[2], box[3]).pack(fill="x", padx=round(12 * self.k),
+                                                           pady=(round(4 * self.k), round(10 * self.k)))
+            holder.pack(side="bottom", fill="x", before=self._body)
         t.yview_moveto(0)
 
     def show_message(self, text: str, kind: str = "muted") -> None:
@@ -331,7 +373,7 @@ class ReplyWindow:
         self._put_in_clipboard(self._selected())
 
     def _copy_all(self) -> None:
-        self._put_in_clipboard(self.markdown)
+        self._put_in_clipboard(without_box_marks(self.markdown))
 
     def _put_in_clipboard(self, text: str) -> None:
         if not text.strip():
@@ -400,22 +442,13 @@ class ReplyWindow:
     def _place(self) -> None:
         k = self.k
         left, top, right, bottom = self.work_area()
-        width = round(WIDTH * k)
-        self.win.update_idletasks()
-        line_h = self.text.tk.call("font", "metrics", self.text.cget("font"), "-linespace")
-        try:
-            body = int(self.text.count("1.0", "end", "ypixels")[0] or 0) if self.markdown else 0
-        except Exception:
-            body = 0
-        if not body:
-            lines = int(self.text.count("1.0", "end", "displaylines")[0] or 1) if self.markdown else 3
-            body = lines * (line_h + round(4 * k))
-        want = round(70 * k) + body + line_h + round(16 * k)
-        height = max(round(140 * k), min(want, round((bottom - top) * MAX_HEIGHT_SHARE)))
-        if self._size:                     # the size the user dragged the window to
-            width = min(self._size[0], right - left)
-            height = min(self._size[1], bottom - top)
         a = self.anchor()
+        margin = round(8 * k)
+        # the window grows up to all the free space above the input bar (or the whole work area without it)
+        room = (a[1] - margin - top - margin) if a is not None else (bottom - top - 2 * round(16 * k))
+        room = max(round(MIN_H * k), room)
+        width = min(self._size[0] if self._size else round(WIDTH * k), right - left)
+        height = min(self._fit_height(width, room, top + margin), room)
         if a is not None:
             ax, ay, aw = a
             x = ax + (aw - width) // 2
@@ -424,7 +457,47 @@ class ReplyWindow:
             x, y = right - width - round(16 * k), bottom - height - round(16 * k)
         x = max(left, min(x, right - width))
         y = max(top, min(y, bottom - height))
-        self.win.geometry(f"{width}x{height}+{x}+{y}")
+        geo = f"{width}x{height}+{x}+{y}"
+        self.win.geometry(geo)
+        # Tk on Windows drops the move of a borderless window that was just moved for measuring: repeat it
+        def settle():
+            self.win.geometry(geo)
+            self.win.attributes("-alpha", 1.0)
+        self.win.after_idle(settle)
+
+    def _on_scroll(self, first, last) -> None:
+        """The text's scroll position: the scroll bar appears only when the text does not fit."""
+        self._sb.set(first, last)
+        need = float(first) > 0.0 or float(last) < 1.0
+        if need and not self._sb_shown:
+            self._sb.pack(side="right", fill="y", before=self.text)
+            self._sb_shown = True
+        elif not need and self._sb_shown:
+            self._sb.pack_forget()
+            self._sb_shown = False
+
+    def _fit_height(self, width: int, room: int, y: int) -> int:
+        """Height that shows the whole text without scrolling: the text is laid out at the final width first
+        (word wrap depends on it), then measured; header, footer and edges are what the window adds around it."""
+        k = self.k
+        floor = round(140 * k)
+        try:
+            # the tallest window, placed on screen (y = top of the free space): a window pushed past the
+            # screen edge here kept its old position after the final geometry
+            self.win.attributes("-alpha", 0.0)       # not seen at this size
+            self.win.geometry(f"{width}x{room}+{self.win.winfo_x()}+{y}")
+            # update(), not update_idletasks(): the text gets its new width only when the window is redrawn,
+            # and until then it wraps at the old (or initial 1-pixel) width
+            self.win.update()
+            n = self.text.count("1.0", "end", "update", "ypixels")     # an int or a 1-tuple, by Python version
+            body = int((n[0] if isinstance(n, tuple) else n) or 0)
+            # requested sizes, not actual ones: those lag until the window is drawn
+            chrome = self.win.winfo_reqheight() - self.text.winfo_reqheight()
+            pad = 2 * int(self.text.cget("pady")) + round(4 * k)
+            return max(floor, chrome + body + pad)
+        except Exception:
+            log.exception("fit height")
+            return max(floor, round(room * MAX_HEIGHT_SHARE))
 
     def show(self) -> None:
         first = not self.visible

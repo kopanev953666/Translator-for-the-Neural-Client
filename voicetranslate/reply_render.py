@@ -7,7 +7,8 @@ Items:
 - ("text", text, tags, url) — tags: "b", "i", "s", "code", "h1".."h3", "codeblock", "quote", "li0".."li3", "link";
   url is set for link text;
 - ("table", rows) — rows of cell texts (formatting marks removed), the first row is the header;
-- ("hr",) — a horizontal rule.
+- ("hr",) — a horizontal rule;
+- ("box", recap, ask, options) — Claude's next-step box (recap, question, answer buttons), see box_markdown.
 """
 
 from __future__ import annotations
@@ -30,6 +31,37 @@ INLINE = re.compile(
     r"|(?<![\w*])\*(?P<i>[^\s*](?:.*?[^\s*])?)\*(?![\w*])"
 )
 BULLETS = ("•", "◦", "▪", "▪")
+BOX_MARK = ":::"        # a line around Claude's next-step box; no letters: not read aloud, easy to drop when copying
+
+
+def box_markdown(recap: str, ask: str, options: list[str]) -> str:
+    """Claude's next-step box as a block of the translation's Markdown: recap, **question**, "- option" lines."""
+    parts = [recap.strip()] if recap.strip() else []
+    if ask.strip():
+        parts.append(f"**{ask.strip()}**")
+    if options:
+        parts.append("\n".join(f"- {o.strip()}" for o in options if o.strip()))
+    return f"{BOX_MARK}\n" + "\n\n".join(parts) + f"\n{BOX_MARK}"
+
+
+def parse_box(lines: list[str]) -> Item:
+    recap, ask, options = [], "", []
+    for line in lines:
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("- "):
+            options.append(plain(s[2:]))
+        elif s.startswith("**") and s.endswith("**") and len(s) > 4:
+            ask = s[2:-2].strip()
+        else:
+            recap.append(plain(s))
+    return ("box", " ".join(recap), ask, options)
+
+
+def without_box_marks(md: str) -> str:
+    """The Markdown for copying: the box keeps its text, the marks around it go."""
+    return "\n".join(line for line in md.replace("\r\n", "\n").split("\n") if line.strip() != BOX_MARK)
 
 Item = tuple
 
@@ -84,6 +116,11 @@ def render(md: str) -> list[Item]:
 
     while i < len(lines):
         line = lines[i]
+        if not in_code and line.strip() == BOX_MARK:
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == BOX_MARK), len(lines))
+            out.append(parse_box(lines[i + 1:end]))
+            i, blank = end + 1, False
+            continue
         if FENCE.match(line):
             in_code = not in_code
             i += 1

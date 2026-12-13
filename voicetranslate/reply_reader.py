@@ -61,6 +61,7 @@ class ReplyRead:
     previous: bool = False       # Claude is writing a new reply; this is the one before it
     texts: list[str] = field(default_factory=list)    # several last replies, oldest first; text = the newest
     plain: bool = False          # the newest reply was read from the screen (no Copy button): no bold or links
+    box: "NextStep | None" = None   # Claude Code's next-step box under the newest reply (recap, question, buttons)
 
 
 def pick_reply(articles: list[dict]) -> tuple[str, int | None]:
@@ -252,6 +253,35 @@ class UnfinishedRead:
 
 # Claude Code question card: a group with this class inside the feed; its text pieces are the question,
 # its option buttons hold the option title and its explanation as text pieces.
+CLOSE_NAMES = ("закрыть", "close")
+
+
+@dataclass
+class NextStep:
+    """The box Claude Code shows under its newest reply when the turn ends: a recap, maybe a question and
+    answer buttons. Its text is not part of the reply's Copy."""
+    recap: str
+    ask: str = ""
+    options: list[str] = field(default_factory=list)
+
+
+def next_step_from(parts: list[tuple[str, str]]) -> NextStep | None:
+    """parts: the box's own children in order, (kind, name) with kind "text", "close" (its ✕ button) or
+    "option" (an answer button). Text before ✕ is the recap, after it the question."""
+    if not any(k == "close" for k, _n in parts) or not any(k == "text" and n.strip() for k, n in parts):
+        return None
+    recap, ask, options, after = [], [], [], False
+    for kind, name in parts:
+        if kind == "close":
+            after = True
+        elif kind == "option":
+            if name.strip():
+                options.append(name.strip())
+        elif name.strip():
+            (ask if after else recap).append(name.strip())
+    return NextStep(" ".join(recap), " ".join(ask), options)
+
+
 CARD_CLASS = "epitaxy-approval-card"
 OPTION_CLASS = "epitaxy-answer-option"
 
@@ -545,6 +575,33 @@ class _Session:
                 continue
         return None
 
+    def next_step(self, feed) -> NextStep | None:
+        """The next-step box after the newest message of the feed, or None (also while Claude is writing)."""
+        for el in reversed(self.children(feed)):
+            try:
+                if (el.CurrentAriaRole or "") == "article":
+                    return None              # a box above the newest message belongs to an older reply
+                if el.CurrentControlType != UIA_GROUP:
+                    continue
+                parts = []
+                for k in self.children(el):
+                    ct = k.CurrentControlType
+                    if ct == UIA_BUTTON:
+                        name = (k.CurrentName or "").strip()
+                        parts.append(("close" if name.lower() in CLOSE_NAMES else "other", name))
+                    elif ct == UIA_GROUP:
+                        found = k.FindAll(TREE_SCOPE_DESCENDANTS,
+                                          self.uia.CreatePropertyCondition(UIA_CONTROL_TYPE_PROPERTY, UIA_BUTTON))
+                        parts += [("option", found.GetElement(i).CurrentName or "") for i in range(found.Length)]
+                    elif (k.CurrentAriaRole or "") == "description" or k.CurrentControlType == 50020:
+                        parts.append(("text", k.CurrentName or ""))
+                box = next_step_from(parts)
+                if box is not None:
+                    return box
+            except Exception:
+                continue
+        return None
+
     def feed_items(self, feed) -> list[tuple[object, str]]:
         """[(element, kind)] of the Claude Code feed, see pick_feed_actions."""
         out = []
@@ -751,7 +808,13 @@ def _read_last_reply(s, root, count: int) -> ReplyRead:
     # like in a chat, and the chat rules would then take such an older reply instead of the newest one
     feed = s.feed(root)
     if feed is not None:
-        return _read_from_feed(s, root, feed, count)
+        r = _read_from_feed(s, root, feed, count)
+        if r.status == OK and not r.previous:
+            try:
+                r.box = s.next_step(feed)
+            except Exception:
+                log.exception("next-step box not read")
+        return r
     arts = s.articles(root)
     status, idx = pick_reply([a[1] for a in arts])
     if idx is None:

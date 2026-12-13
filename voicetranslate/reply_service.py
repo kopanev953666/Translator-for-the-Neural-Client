@@ -17,6 +17,7 @@ from typing import Callable
 from . import reply_reader
 from .errors import VTError
 from .hotkeys import pretty_hotkey
+from .reply_render import box_markdown
 from .reply_translate import translate_markdown
 
 log = logging.getLogger(__name__)
@@ -164,7 +165,8 @@ class ReplyService:
             notes.append(MSG_PLAIN_PREVIOUS if r.previous else MSG_PLAIN)
         if asked and len(texts) < asked:
             notes.append(MSG_FEWER.format(found=len(texts), asked=asked))
-        self._translate_and_show(texts, auto, note=" · ".join(notes), previous=r.previous)
+        self._translate_and_show(texts, auto, note=" · ".join(notes), previous=r.previous,
+                                 box=getattr(r, "box", None))
 
     def _clipboard_job(self) -> None:
         text = (self.get_clipboard() or "").strip()
@@ -173,8 +175,10 @@ class ReplyService:
             return
         self._translate_and_show([text], auto=False)
 
-    def _translate_and_show(self, texts: list[str], auto: bool, note: str = "", previous: bool = False) -> None:
-        """texts: one or several replies, oldest first; several are shown with a title over each."""
+    def _translate_and_show(self, texts: list[str], auto: bool, note: str = "", previous: bool = False,
+                            box=None) -> None:
+        """texts: one or several replies, oldest first; several are shown with a title over each.
+        box: Claude's next-step box under the newest reply (reply_reader.NextStep), translated and shown last."""
         s = self.get_settings()
         if not auto:
             self.post(lambda: self.window().show_message(MSG_TRANSLATING))
@@ -183,8 +187,10 @@ class ReplyService:
         translator = self.make_translator(s)       # a fresh instance: last_used stays per request
         src, dst = s.target_lang, s.source_lang    # the reply is in the language we translate into
         try:
-            result = titled([translate_markdown(t[:limit], lambda x: translator.translate(x, src, dst))
-                             for t in texts], previous)
+            tr = lambda x: translate_markdown(x, lambda y: translator.translate(y, src, dst)) if x.strip() else x
+            result = titled([tr(t[:limit]) for t in texts], previous)
+            if box is not None:
+                result += "\n\n" + box_markdown(tr(box.recap), tr(box.ask), [tr(o) for o in box.options])
         except VTError as e:
             self._show_error(str(e))
             return
