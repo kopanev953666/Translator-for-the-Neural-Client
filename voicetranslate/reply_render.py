@@ -8,7 +8,9 @@ Items:
   url is set for link text;
 - ("table", rows) — rows of cell texts (formatting marks removed), the first row is the header;
 - ("hr",) — a horizontal rule;
-- ("box", recap, ask, options) — Claude's next-step box (recap, question, answer buttons), see box_markdown.
+- ("box", recap, ask, options) — Claude's next-step box (recap, question, answer buttons), see box_markdown;
+- ("card", caption, title, rows) — a framed card inside the text: Claude's question with its answer options, or its
+  task list; rows are (mark, title, note), see card_block.
 """
 
 from __future__ import annotations
@@ -32,6 +34,69 @@ INLINE = re.compile(
 )
 BULLETS = ("•", "◦", "▪", "▪")
 BOX_MARK = ":::"        # a line around Claude's next-step box; no letters: not read aloud, easy to drop when copying
+CARD_MARK = "::::"      # a line around a framed card (question with options, task list)
+# a row's mark: an answer to tick, an answer to choose, a task done / being done / not started
+MARK_CHECK, MARK_RADIO, MARK_DONE, MARK_DOING, MARK_TODO = "☐", "○", "✓", "◐", "·"
+MARKS = (MARK_CHECK, MARK_RADIO, MARK_DONE, MARK_DOING, MARK_TODO)
+
+
+def _one_line(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def card_block(caption: str, title: str, rows: list[tuple[str, str, str]]) -> str:
+    """A framed card as a block of Markdown, no blank lines inside (a paragraph for the translator):
+    CARD_MARK, *caption*, **title**, "- mark **title** — note" rows, CARD_MARK."""
+    lines = [CARD_MARK]
+    if _one_line(caption):
+        lines.append(f"*{_one_line(caption)}*")
+    if _one_line(title):
+        lines.append(f"**{_one_line(title)}**")
+    for mark, t, note in rows:
+        t, note = _one_line(t), _one_line(note)
+        body = f"**{t}** — {note}" if t and note else t or note
+        if body:
+            lines.append(f"- {mark} {body}" if mark else f"- {body}")
+    lines.append(CARD_MARK)
+    return "\n".join(lines)
+
+
+def is_card(block: str) -> bool:
+    lines = block.strip().split("\n")
+    return len(lines) >= 2 and lines[0].strip() == CARD_MARK and lines[-1].strip() == CARD_MARK
+
+
+def card_row(line: str) -> tuple[str, str, str]:
+    """"- ✓ **title** — note" -> (mark, title, note); the title keeps its inline Markdown."""
+    s = line.strip()[2:].strip()
+    mark = ""
+    if s[:1] in MARKS and s[1:2] == " ":
+        mark, s = s[0], s[2:].strip()
+    if s.startswith("**"):
+        end = s.find("**", 2)
+        if end > 2:
+            title, rest = s[2:end], s[end + 2:].strip()
+            if rest.startswith("—") or rest.startswith("-"):
+                rest = rest[1:].strip()
+            return mark, title.strip(), rest
+    return mark, s, ""
+
+
+def parse_card(lines: list[str]) -> "Item":
+    caption, title, rows = "", [], []
+    for line in lines:
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("- "):
+            rows.append(card_row(s))
+        elif s.startswith("**") and s.endswith("**") and len(s) > 4:
+            title.append(s[2:-2].strip())
+        elif s.startswith("*") and s.endswith("*") and len(s) > 2 and not caption and not title:
+            caption = s[1:-1].strip()
+        else:
+            title.append(plain(s))
+    return ("card", caption, " ".join(title), [(m, plain(t), plain(n)) for m, t, n in rows])
 
 
 def box_markdown(recap: str, ask: str, options: list[str]) -> str:
@@ -61,7 +126,8 @@ def parse_box(lines: list[str]) -> Item:
 
 def without_box_marks(md: str) -> str:
     """The Markdown for copying: the box keeps its text, the marks around it go."""
-    return "\n".join(line for line in md.replace("\r\n", "\n").split("\n") if line.strip() != BOX_MARK)
+    return "\n".join(line for line in md.replace("\r\n", "\n").split("\n")
+                     if line.strip() not in (BOX_MARK, CARD_MARK))
 
 Item = tuple
 
@@ -116,6 +182,11 @@ def render(md: str) -> list[Item]:
 
     while i < len(lines):
         line = lines[i]
+        if not in_code and line.strip() == CARD_MARK:
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == CARD_MARK), len(lines))
+            out.append(parse_card(lines[i + 1:end]))
+            i, blank = end + 1, False
+            continue
         if not in_code and line.strip() == BOX_MARK:
             end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == BOX_MARK), len(lines))
             out.append(parse_box(lines[i + 1:end]))

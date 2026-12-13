@@ -12,7 +12,7 @@ import logging
 import time
 from typing import Callable
 
-from .reply_render import render, without_box_marks
+from .reply_render import MARK_CHECK, MARK_DONE, MARK_RADIO, MARK_TODO, render, without_box_marks
 from .reply_translate import speakable
 
 log = logging.getLogger(__name__)
@@ -281,6 +281,48 @@ class ReplyWindow:
         self._wheel_scrolls_text(frame)
         return frame
 
+    def _card(self, caption: str, title: str, rows: list[tuple[str, str, str]]):
+        """A framed card inside the text, drawn like in Claude: Claude's question with its answer options
+        (each in its own frame, with a box or a circle to tick), or its task list (✓ done, ◐ being done)."""
+        import tkinter as tk
+        k = self.k
+        outer = self._inner_width() - round(4 * k)
+        frame = tk.Frame(self.text, bg=BOX_BG, highlightthickness=1, highlightbackground=RULE, bd=0)
+        tk.Frame(frame, bg=BOX_BG, width=outer, height=1).pack()          # the card takes the text width
+        pad = round(12 * k)
+        wrap = outer - 2 * pad
+        if caption:
+            tk.Label(frame, text=caption, bg=BOX_BG, fg=MUTED, font=("Segoe UI", 9), anchor="w",
+                     justify="left").pack(fill="x", padx=pad, pady=(round(8 * k), 0))
+        if title:
+            tk.Label(frame, text=title, bg=BOX_BG, fg=FG, font=("Segoe UI", 10, "bold"), anchor="w", justify="left",
+                     wraplength=wrap).pack(fill="x", padx=pad, pady=(round(4 if caption else 10) * k, round(4 * k)))
+        answers = any(m in (MARK_CHECK, MARK_RADIO) for m, _t, _n in rows)
+        for mark, t, note in rows:
+            colour = MUTED if mark in (MARK_DONE, MARK_TODO) else FG
+            if answers:                     # an answer option: its own frame, like a button in Claude
+                row = tk.Frame(frame, bg=BOX_BG, highlightthickness=1, highlightbackground=RULE, bd=0)
+                row.pack(fill="x", padx=pad, pady=(round(4 * k), 0))
+                inner_pad = round(8 * k)
+            else:
+                row = tk.Frame(frame, bg=BOX_BG)
+                row.pack(fill="x", padx=pad, pady=(round(2 * k), 0))
+                inner_pad = 0
+            tk.Label(row, text=mark or "•", bg=BOX_BG, fg=colour, font=("Segoe UI", 10), width=2,
+                     anchor="nw").pack(side="left", anchor="n", padx=(inner_pad, 0), pady=inner_pad // 2)
+            texts = tk.Frame(row, bg=BOX_BG)
+            texts.pack(side="left", fill="x", expand=True, padx=(0, inner_pad), pady=inner_pad // 2)
+            text_wrap = wrap - round(30 * k) - 2 * inner_pad
+            if t:
+                tk.Label(texts, text=t, bg=BOX_BG, fg=colour, anchor="w", justify="left", wraplength=text_wrap,
+                         font=("Segoe UI", 10, "bold" if note else "normal")).pack(fill="x")
+            if note:
+                tk.Label(texts, text=note, bg=BOX_BG, fg=MUTED, anchor="w", justify="left", wraplength=text_wrap,
+                         font=("Segoe UI", 9)).pack(fill="x")
+        tk.Frame(frame, bg=BOX_BG, height=round(10 * k)).pack(fill="x")
+        self._wheel_scrolls_text(frame)
+        return frame
+
     def _set_body(self, items: list[tuple]) -> None:
         import tkinter as tk
         t = self.text
@@ -307,6 +349,13 @@ class ReplyWindow:
                 t.insert("end", text, tuple(names))
             elif item[0] == "table":
                 frame = self._table(item[1])
+                self._tables.append(frame)
+                if t.get("end-2c", "end-1c") not in ("\n", ""):
+                    t.insert("end", "\n")
+                t.window_create("end", window=frame, padx=0, pady=round(4 * self.k))
+                t.insert("end", "\n")
+            elif item[0] == "card":
+                frame = self._card(item[1], item[2], item[3])
                 self._tables.append(frame)
                 if t.get("end-2c", "end-1c") not in ("\n", ""):
                     t.insert("end", "\n")

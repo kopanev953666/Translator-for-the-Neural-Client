@@ -295,4 +295,5 @@ T: dict[str, str] = {
     "Скачиваю модель Whisper «{model_size}»: {mb} МБ из ~{approx} МБ ({pct}%)": "Whisper 모델 «{model_size}» 다운로드 중: {mb} MB / 약 {approx} MB ({pct}%)",
     "Скачиваю модель Whisper «{model_size}»: {mb} МБ": "Whisper 모델 «{model_size}» 다운로드 중: {mb} MB",
     "Не удалось скачать модель Whisper — проверьте интернет и попробуйте снова": "Whisper 모델을 다운로드할 수 없습니다 — 인터넷을 확인하고 다시 시도하세요",
+    "Вопрос {n} из {total}": "질문 {n}/{total}",
 }

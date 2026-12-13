@@ -18,8 +18,11 @@ from __future__ import annotations
 from .i18n import _T
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
+
+from .reply_render import MARK_CHECK, MARK_DOING, MARK_DONE, MARK_RADIO, MARK_TODO, card_block
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +34,9 @@ UIA_GROUP = 50026
 UIA_TOOLBAR = 50021
 UIA_BUTTON = 50000
 UIA_EDIT = 50004
+UIA_CHECKBOX = 50002
+UIA_RADIO = 50013
+UIA_STATUS = 50017
 UIA_CONTROL_TYPE_PROPERTY = 30003
 UIA_INVOKE_PATTERN = 10000
 TREE_SCOPE_DESCENDANTS = 4
@@ -284,27 +290,115 @@ def next_step_from(parts: list[tuple[str, str]]) -> NextStep | None:
     return NextStep(" ".join(recap), " ".join(ask), options)
 
 
-CARD_CLASS = "epitaxy-approval-card"
+CARD_CLASS = "epitaxy-approval-card"          # the question card of older Claude versions
 OPTION_CLASS = "epitaxy-answer-option"
+DONE_WORDS = ("готово", "выполнено", "done", "completed", "complete")
+DOING_WORDS = ("выполняется", "в работе", "in progress", "running")
+COUNTER = re.compile(r"^\s*(\d+)\s*\D{1,6}\s*(\d+)\s*$")       # «1 из 3», «1 of 3»
 
 
-def card_markdown(question: list[str], options: list[tuple[str, str]]) -> str:
-    """A question card as Markdown: the question, then each option as «- **title** — explanation»."""
-    parts = join_runs(question)
-    items = []
-    for title, note in options:
-        title, note = (title or "").strip(), (note or "").strip()
-        if title:
-            items.append(f"- **{title}** — {note}" if note else f"- **{title}**")
-        elif note:
-            items.append(f"- {note}")
-    if items:
-        parts.append("\n".join(items))
-    return "\n\n".join(parts)
+def card_markdown(question: list[str], options: list[tuple[str, str]], caption: str = "",
+                  mark: str = MARK_RADIO) -> str:
+    """A question card as a framed card: the question, then each option (title, explanation) with its mark."""
+    return card_block(caption, " ".join(join_runs(question)), [(mark, t, n) for t, n in options])
+
+
+def split_option(full: str, joined: str) -> tuple[str, str]:
+    """An answer option's title and explanation. The option's own name has them with a space between
+    («Payments Record what…»), the row around it without («PaymentsRecord what…»): the space whose removal
+    gives the row's name is the border."""
+    full, joined = (full or "").strip(), (joined or "").strip()
+    for i, ch in enumerate(full):
+        if ch == " " and full[:i] + full[i + 1:] == joined:
+            return full[:i].strip(), full[i + 1:].strip()
+    return full or joined, ""
+
+
+def question_counter(text: str) -> str:
+    """«1 из 3» on the card -> «Вопрос 1 из 3» in the program's language; "" when it is something else."""
+    m = COUNTER.match(text or "")
+    return _T("Вопрос {n} из {total}", n=m.group(1), total=m.group(2)) if m else ""
+
+
+def task_mark(prefix: str) -> str:
+    """The screen-reader word before a task («Готово», «выполняется», «не выполнено») -> its mark."""
+    p = (prefix or "").strip().lower()
+    if p in DONE_WORDS:
+        return MARK_DONE
+    if p in DOING_WORDS:
+        return MARK_DOING
+    return MARK_TODO
 
 
 def _classes(el) -> list[str]:
     return (el.CurrentClassName or "").split()
+
+
+def _is_hidden(el) -> bool:
+    """A screen-reader-only part (status lines, «Claude asks 3 questions…»): not on the screen."""
+    return el.CurrentControlType == UIA_STATUS or "sr-only" in _classes(el)
+
+
+def _answer_list(s, el, depth: int = 1):
+    """The list of answer options inside a question card (its rows hold a checkbox or a radio button)."""
+    if depth < 0:
+        return None
+    for k in s.children(el):
+        if (k.CurrentAriaRole or "") == "list":
+            rows = s.children(k)
+            if rows and any(c.CurrentControlType in (UIA_CHECKBOX, UIA_RADIO) for c in s.children(rows[0])):
+                return k
+        elif k.CurrentControlType == UIA_GROUP:
+            found = _answer_list(s, k, depth - 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _question_card(s, el) -> str:
+    """Claude's question card (the current question, its answer options): a framed card, or "" when `el`
+    is not one."""
+    if el.CurrentControlType != UIA_GROUP or (el.CurrentAriaRole or "") == "article":
+        return ""
+    answers = _answer_list(s, el)
+    if answers is None:
+        return ""
+    # the question as shown; the card's own name adds screen-reader words («Choose one or more…»)
+    question, caption = "", ""
+    for k in s.children(el):
+        if (k.CurrentAriaRole or "") == "description":
+            caption = caption or question_counter(k.CurrentName or "")
+        elif not question and k.CurrentControlType == UIA_GROUP and not _is_hidden(k) \
+                and _answer_list(s, k, 0) is None and (k.CurrentAriaRole or "") != "list":
+            question = _text_of(s, k)
+    question = question or (el.CurrentName or "").strip()
+    rows = []
+    for row in s.children(answers):
+        box = next((c for c in s.children(row) if c.CurrentControlType in (UIA_CHECKBOX, UIA_RADIO)), None)
+        if box is None:
+            continue
+        mark = MARK_CHECK if box.CurrentControlType == UIA_CHECKBOX else MARK_RADIO
+        rows.append((mark, *split_option(box.CurrentName or "", row.CurrentName or "")))
+    return card_block(caption, question, rows)
+
+
+def _task_card(s, el) -> str:
+    """Claude's task list (a heading over a list of tasks, each named «status word + task»): a framed card,
+    or "" when `el` is not one."""
+    kids = s.children(el)
+    heading = next((k for k in kids if (k.CurrentAriaRole or "") == "heading"), None)
+    tasks = next((k for k in kids if (k.CurrentAriaRole or "") == "list"), None)
+    if heading is None or tasks is None:
+        return ""
+    rows = []
+    for item in s.children(tasks):
+        text = " ".join((d.CurrentName or "").strip() for d in s.children(item)
+                        if (d.CurrentAriaRole or "") == "description").strip()
+        name = (item.CurrentName or "").strip()
+        if not text or not name.endswith(text) or name == text:
+            return ""                      # a list in Claude's text, not its task list
+        rows.append((task_mark(name[:-len(text)]), text, ""))
+    return card_block("", _text_of(s, heading), rows) if rows else ""
 
 
 def _card_text(s, card) -> str:
@@ -400,9 +494,14 @@ def _prose_in(s, el, depth: int = 0) -> list[tuple[str, object]]:
     if depth > 12:
         return []
     try:
+        if _is_hidden(el):
+            return []
         if CARD_CLASS in _classes(el):
             text = _card_text(s, el)
             return [("p", text)] if text.strip() else []
+        card = _question_card(s, el) or _task_card(s, el)
+        if card:
+            return [("p", card)]
     except Exception:
         pass
     if _is_prose_box(s, el):
@@ -575,7 +674,11 @@ class _Session:
                     return el
             except Exception:
                 continue
-        return None
+        # newer versions: answer options are checkboxes or radio buttons
+        prop = UIA_CONTROL_TYPE_PROPERTY
+        found = feed.FindAll(TREE_SCOPE_DESCENDANTS, self.uia.CreateOrCondition(
+            self.uia.CreatePropertyCondition(prop, UIA_CHECKBOX), self.uia.CreatePropertyCondition(prop, UIA_RADIO)))
+        return found.GetElement(found.Length - 1) if found.Length else None
 
     def next_step(self, feed) -> NextStep | None:
         """The next-step box after the newest message of the feed, or None (also while Claude is writing)."""

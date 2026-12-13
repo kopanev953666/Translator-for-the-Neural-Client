@@ -19,8 +19,8 @@ from typing import Callable
 from . import reply_reader
 from .errors import VTError
 from .hotkeys import pretty_hotkey
-from .reply_render import box_markdown
-from .reply_translate import translate_markdown
+from .reply_render import box_markdown, is_card
+from .reply_translate import translate_card, translate_markdown
 
 log = logging.getLogger(__name__)
 
@@ -135,7 +135,9 @@ class ReplyService:
             for block in split_blocks(part.text[:MAX_CHARS]):
                 key = (src, dst, block)
                 if key not in self._partial_cache:
-                    self._partial_cache[key] = translate_markdown(block, lambda x: translator.translate(x, src, dst))
+                    tr = lambda x: translator.translate(x, src, dst)
+                    self._partial_cache[key] = translate_card(block, tr) if is_card(block) \
+                        else translate_markdown(block, tr)
                 out.append(self._partial_cache[key])
         except VTError as e:
             self._show_error(str(e))

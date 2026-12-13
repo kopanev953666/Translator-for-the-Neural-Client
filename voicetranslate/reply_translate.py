@@ -180,6 +180,35 @@ def translate_markdown(md: str, translate: TranslateFn, limit: int = CHUNK) -> s
     return "\n".join(out)
 
 
+def translate_card(block: str, translate: TranslateFn) -> str:
+    """A framed card (reply_render.card_block): its title and each row's title and note are translated, all in
+    one request; the marks, the caption (written in the program's language) and the frame stay."""
+    from .reply_render import CARD_MARK, card_block, card_row
+    lines = [line.strip() for line in block.strip().split("\n")]
+    caption, title, rows = "", "", []
+    for s in lines[1:-1]:
+        if s.startswith("- "):
+            rows.append(card_row(s))
+        elif s.startswith("**") and s.endswith("**") and len(s) > 4:
+            title = s[2:-2].strip()
+        elif s.startswith("*") and s.endswith("*") and len(s) > 2:
+            caption = s[1:-1].strip()
+        elif s and s != CARD_MARK:
+            title = (title + " " + s).strip()
+    pieces = [title] + [x for _m, t, n in rows for x in (t, n)]
+    wanted = [i for i, p in enumerate(pieces) if LETTER.search(p)]
+    if wanted:
+        done = translate_markdown("\n".join(pieces[i] for i in wanted), translate).split("\n")
+        if len(done) == len(wanted):
+            for i, d in zip(wanted, done):
+                pieces[i] = d.strip()
+        else:                                      # lines merged by the translator: one by one
+            for i in wanted:
+                pieces[i] = translate_markdown(pieces[i], translate).strip()
+    new_rows = [(m, pieces[1 + 2 * k], pieces[2 + 2 * k]) for k, (m, _t, _n) in enumerate(rows)]
+    return card_block(caption, pieces[0], new_rows)
+
+
 def speakable(md: str) -> str:
     """Text for reading aloud: no code blocks, no Markdown marks."""
     parts = []
@@ -191,6 +220,7 @@ def speakable(md: str) -> str:
             if not LETTER.search(line):
                 continue                                   # table separators, ---
             line = re.sub(r"^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)", "", line)
+            line = re.sub(r"^[☐○✓◐·]\s+", "", line)                     # a card row's mark
             line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)        # links: their text only
             if line.strip().startswith("|"):
                 line = ", ".join(c.strip() for c in line.strip().strip("|").split("|") if c.strip())
