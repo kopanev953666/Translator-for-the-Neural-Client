@@ -27,14 +27,14 @@ from .hotkeys import ACTIONS, MODIFIERS, hotkey_conflict, hotkey_map, hotkey_pro
 
 log = logging.getLogger("voicetranslate")
 
-APP_TITLE = _T("Переводчик для нейроклиента")
+APP_TITLE = "Translator for the Neural Client"        # one name in every language
 ICON_PATH = APP_DIR / "icon.ico"
 MSG_WAIT = _T("Подождите…")
 MSG_UNEXPECTED = _T("Непредвиденная ошибка — подробности в журнале voicetranslate.log")
 
 STATE_COLORS = {"idle": "#8a8f98", "recording": "#e53935", "busy": "#f4b400"}
-STATE_TITLES = {"idle": _T("Переводчик для нейроклиента — ожидание"), "recording": _T("Переводчик для нейроклиента — идёт запись"),
-                "busy": _T("Переводчик для нейроклиента — обработка")}
+STATE_TITLES = {"idle": _T("Translator for the Neural Client — ожидание"), "recording": _T("Translator for the Neural Client — идёт запись"),
+                "busy": _T("Translator for the Neural Client — обработка")}
 
 STT_ENGINES = {"google": _T("Google — бесплатно, без ключа"),
                "yandex": _T("Yandex SpeechKit — нужен ключ"),
@@ -777,7 +777,7 @@ class TextWindow:
         from tkinter import ttk
         self.app = app
         w = self.win = tk.Toplevel(root)
-        w.title(_T("Переводчик для нейроклиента — ввод текста"))
+        w.title(_T("Translator for the Neural Client — ввод текста"))
         w.attributes("-topmost", True)
         w.protocol("WM_DELETE_WINDOW", self.hide)
         frame = ttk.Frame(w, padding=10)
@@ -958,7 +958,7 @@ class SettingsWindow:
         self.root = root
         s = app.controller.settings
         w = self.win = tk.Toplevel(root)
-        w.title(_T("Переводчик для нейроклиента — настройки"))
+        w.title(_T("Translator for the Neural Client — настройки"))
         w.resizable(False, False)
         w.protocol("WM_DELETE_WINDOW", self.close)
         # two tabs: everything else / keys (all in one page the window was taller than many screens)
@@ -1550,7 +1550,7 @@ class App:
         self.replies.sync_auto()
         self.root.after(40, self._pump)
         s = self.controller.settings
-        self.status.show_welcome(_T("Переводчик для нейроклиента запущен"), welcome_lines(s),
+        self.status.show_welcome(_T("Translator for the Neural Client запущен"), welcome_lines(s),
                                  _T("Окно закроется само через 20 секунд. Наведите мышь — подождёт, щёлкните — закроется"))
         from . import updater
         if autostart.is_frozen():                         # from the source code there is nothing to update
@@ -1896,7 +1896,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _enable_dpi_awareness()
     if not args.selftest and not _single_instance():
-        _message_box(_T("Переводчик для нейроклиента уже запущен — его значок у часов."))
+        _message_box(_T("Translator for the Neural Client уже запущен — его значок у часов."))
         return 0
     settings = load_settings()
     if not args.selftest:

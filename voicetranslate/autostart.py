@@ -67,7 +67,7 @@ def create_shortcut(lnk: Path, project_dir: Path = PROJECT_DIR, icon: Path | Non
         f"$s.TargetPath = {_ps_quote(target)}",
         f"$s.Arguments = {_ps_quote(arguments)}",
         f"$s.WorkingDirectory = {_ps_quote(workdir)}",
-        f"$s.Description = {_ps_quote(_T('Переводчик для нейроклиента'))}",
+        f"$s.Description = {_ps_quote('Translator for the Neural Client')}",
     ]
     if icon is not None:
         lines.append(f"$s.IconLocation = {_ps_quote(str(icon) + ',0')}")

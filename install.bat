@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-echo === Установка: Переводчик для нейроклиента ===
+echo === Установка: Translator for the Neural Client ===
 echo.
 
 set "PY="
@@ -35,7 +35,7 @@ echo Создаю ярлык на рабочем столе...
 ".venv\Scripts\python.exe" -m voicetranslate --create-desktop-shortcut || goto :fail
 
 echo.
-echo Готово. Запускайте программу ярлыком "Переводчик для нейроклиента" на рабочем столе.
+echo Готово. Запускайте программу ярлыком "Translator for the Neural Client" на рабочем столе.
 if /i not "%~1"=="/quiet" pause
 exit /b 0
 
