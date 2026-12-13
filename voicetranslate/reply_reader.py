@@ -37,6 +37,7 @@ UIA_EDIT = 50004
 UIA_CHECKBOX = 50002
 UIA_RADIO = 50013
 UIA_STATUS = 50017
+UIA_LISTITEM = 50007
 UIA_CONTROL_TYPE_PROPERTY = 30003
 UIA_INVOKE_PATTERN = 10000
 TREE_SCOPE_DESCENDANTS = 4
@@ -339,6 +340,21 @@ def _is_hidden(el) -> bool:
     return el.CurrentControlType == UIA_STATUS or "sr-only" in _classes(el)
 
 
+ANSWER_ROW_CLASS = "group/answer"
+
+
+def _option_control(s, row):
+    """The control of one answer row: a checkbox (several answers), a radio button, or — for questions with
+    one answer — a button inside a row marked as an answer."""
+    for c in s.children(row):
+        ct = c.CurrentControlType
+        if ct in (UIA_CHECKBOX, UIA_RADIO):
+            return c
+        if ct == UIA_BUTTON and ANSWER_ROW_CLASS in _classes(row):
+            return c
+    return None
+
+
 def _answer_list(s, el, depth: int = 1):
     """The list of answer options inside a question card (its rows hold a checkbox or a radio button)."""
     if depth < 0:
@@ -346,7 +362,7 @@ def _answer_list(s, el, depth: int = 1):
     for k in s.children(el):
         if (k.CurrentAriaRole or "") == "list":
             rows = s.children(k)
-            if rows and any(c.CurrentControlType in (UIA_CHECKBOX, UIA_RADIO) for c in s.children(rows[0])):
+            if rows and _option_control(s, rows[0]) is not None:
                 return k
         elif k.CurrentControlType == UIA_GROUP:
             found = _answer_list(s, k, depth - 1)
@@ -374,11 +390,17 @@ def _question_card(s, el) -> str:
     question = question or (el.CurrentName or "").strip()
     rows = []
     for row in s.children(answers):
-        box = next((c for c in s.children(row) if c.CurrentControlType in (UIA_CHECKBOX, UIA_RADIO)), None)
+        box = _option_control(s, row)
         if box is None:
             continue
         mark = MARK_CHECK if box.CurrentControlType == UIA_CHECKBOX else MARK_RADIO
-        rows.append((mark, *split_option(box.CurrentName or "", row.CurrentName or "")))
+        pieces = [(d.CurrentName or "").strip() for d in s.children(box) if (d.CurrentAriaRole or "") == "description"]
+        pieces = [x for x in pieces if x]
+        if len(pieces) >= 2:            # title, maybe a badge («Рекомендуется»), explanation
+            title = pieces[0] + "".join(f" ({x})" for x in pieces[1:-1])
+            rows.append((mark, title, pieces[-1]))
+        else:
+            rows.append((mark, *split_option(box.CurrentName or "", row.CurrentName or "")))
     return card_block(caption, question, rows)
 
 
@@ -678,7 +700,17 @@ class _Session:
         prop = UIA_CONTROL_TYPE_PROPERTY
         found = feed.FindAll(TREE_SCOPE_DESCENDANTS, self.uia.CreateOrCondition(
             self.uia.CreatePropertyCondition(prop, UIA_CHECKBOX), self.uia.CreatePropertyCondition(prop, UIA_RADIO)))
-        return found.GetElement(found.Length - 1) if found.Length else None
+        if found.Length:
+            return found.GetElement(found.Length - 1)
+        found = feed.FindAll(TREE_SCOPE_DESCENDANTS, self.uia.CreatePropertyCondition(prop, UIA_LISTITEM))
+        for i in range(found.Length - 1, -1, -1):        # one-answer questions: buttons in answer rows
+            el = found.GetElement(i)
+            try:
+                if ANSWER_ROW_CLASS in _classes(el):
+                    return el
+            except Exception:
+                continue
+        return None
 
     def next_step(self, feed) -> NextStep | None:
         """The next-step box after the newest message of the feed, or None (also while Claude is writing)."""

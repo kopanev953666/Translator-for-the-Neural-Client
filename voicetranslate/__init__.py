@@ -1,3 +1,3 @@
-"""Voice Translate: speech/text -> translation -> paste into Claude Desktop."""
+"""Переводчик для нейроклиента (Voice Translate): speech/text -> translation -> paste into Claude Desktop."""
 
-__version__ = "1.0.38"
+__version__ = "1.0.40"

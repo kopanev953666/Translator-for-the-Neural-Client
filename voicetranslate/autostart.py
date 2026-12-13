@@ -13,7 +13,7 @@ from pathlib import Path
 from .errors import VTError
 
 PROJECT_DIR: Path = Path(__file__).resolve().parent.parent
-LNK_NAME = "Voice Translate.lnk"
+LNK_NAME = "Voice Translate.lnk"            # autostart: the old name, so the setting of older versions is kept
 CREATE_NO_WINDOW = 0x08000000
 CSIDL_DESKTOPDIRECTORY = 0x0010
 CSIDL_STARTUP = 0x0007
@@ -67,7 +67,7 @@ def create_shortcut(lnk: Path, project_dir: Path = PROJECT_DIR, icon: Path | Non
         f"$s.TargetPath = {_ps_quote(target)}",
         f"$s.Arguments = {_ps_quote(arguments)}",
         f"$s.WorkingDirectory = {_ps_quote(workdir)}",
-        "$s.Description = 'Voice Translate'",
+        f"$s.Description = {_ps_quote(_T('Переводчик для нейроклиента'))}",
     ]
     if icon is not None:
         lines.append(f"$s.IconLocation = {_ps_quote(str(icon) + ',0')}")

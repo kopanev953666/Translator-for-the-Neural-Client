@@ -23,8 +23,12 @@ from .errors import VTError
 log = logging.getLogger(__name__)
 
 REPO = "kopanev953666/voice-translate"
+# the repository may later be renamed to this; its download links are trusted too, so versions from 1.0.40 on
+# keep updating after the rename (versions up to 1.0.39 trust only the old name: rename only when they are rare)
+FUTURE_REPO = "kopanev953666/neural-client-translator"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
+DOWNLOAD_PREFIXES = (DOWNLOAD_PREFIX, f"https://github.com/{FUTURE_REPO}/releases/download/")
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "VoiceTranslate-updater"}
 TIMEOUT = 20                  # seconds for the version check (GitHub sometimes answers slowly); runs in the background
 CHECK_DELAY_MS = 10_000       # after start, so the check never slows the program down
@@ -79,7 +83,7 @@ def update_from_release(data: dict, current: str) -> Update | None:
         url = asset.get("browser_download_url") or ""
         size = asset.get("size") or 0
         if (name.lower().startswith("voicetranslate-setup") and name.lower().endswith(".exe")
-                and url.startswith(DOWNLOAD_PREFIX) and 0 < size <= MAX_SIZE):
+                and url.startswith(DOWNLOAD_PREFIXES) and 0 < size <= MAX_SIZE):
             digest = asset.get("digest") or ""
             sha = digest.split(":", 1)[1].lower() if digest.lower().startswith("sha256:") else ""
             return Update(version, url, name, int(size), sha, data.get("html_url") or "")

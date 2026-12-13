@@ -1,4 +1,6 @@
-# Voice Translate
+# Переводчик для нейроклиента
+
+*Раньше программа называлась Voice Translate. Translator for the Neural Client — formerly Voice Translate.*
 
 *In English: [see below](#in-english).*
 
@@ -72,7 +74,7 @@ Windows может предупредить, что издатель неизв�
 4. Чёрного окна не будет — у часов появится серый значок с микрофоном, а внизу экрана — строка ввода.
 
 Обновление — запустите новый установщик поверх: работающую программу он закроет сам, настройки сохранятся. Если у вас стоит версия 1.0.1–1.0.34 (в `C:\Program Files`), установщик закроет программу и предложит удалить прежнюю копию (для этого Windows один раз спросит разрешение).
-Удаление — «Параметры Windows» → «Приложения» → Voice Translate → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\VoiceTranslate`; их можно удалить вручную.
+Удаление — «Параметры Windows» → «Приложения» → «Переводчик для нейроклиента» (в версиях до 1.0.39 — Voice Translate) → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\VoiceTranslate`; их можно удалить вручную.
 
 ## Первые шаги
 
@@ -223,7 +225,7 @@ MIT — программу и её код можно свободно испол
 
 ## In English
 
-Voice Translate is a free program for Windows 10/11. It lets you work with Claude Desktop in your own language while Claude itself works in English.
+Translator for the Neural Client (formerly Voice Translate) is a free program for Windows 10/11. It lets you work with Claude Desktop in your own language while Claude itself works in English.
 
 - **Your language → English in Claude.** Press a hotkey and speak, or type in a small input bar that stays on top of all windows. The program translates the text into English and puts it into the Claude Desktop input box. You send it yourself: the program never presses Enter.
 - **Claude's replies → your language.** The «💬» button translates Claude's replies with the program's own translator, so no Claude tokens are spent. Headings, lists, tables, links and code keep their formatting.
