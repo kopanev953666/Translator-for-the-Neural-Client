@@ -1,5 +1,7 @@
 # Voice Translate
 
+*In English: [see below](#in-english).*
+
 Голосовой ввод с переводом для Claude Desktop. Нажимаете клавишу, говорите по-русски — и в поле ввода Claude Desktop появляется английский текст. Отправляете его сами (Enter программа не нажимает).
 
 Можно и не говорить, а набрать текст в маленьком окне — результат тот же.
@@ -13,7 +15,7 @@
 
 ## Зачем эта программа
 
-**Главная причина — расход токенов.** Один и тот же текст на русском языке занимает у Claude примерно на 44 % больше токенов, чем на английском.
+**Главная причина — расход токенов.** Один и тот же текст на русском языке занимает у Claude примерно в полтора раза больше токенов, чем на английском (в наших замерах — на 44–58 %, в среднем на 47 %). На некоторых других языках программы разница ещё больше — до двух раз (таблица ниже).
 
 Claude учитывает объём работы не в словах, а в токенах — небольших фрагментах текста. Токены расходуют лимит подписки, а при работе через API определяют стоимость. Русские слова Claude делит на большее число токенов, чем английские, поэтому одна и та же мысль на русском обходится дороже.
 
@@ -27,6 +29,27 @@ Claude учитывает объём работы не в словах, а в т
 | **Всё вместе** | **342** | **238** | **на 44 % больше** |
 
 Результат одинаков для моделей Opus, Sonnet и Haiku (версия 5.5): они используют один и тот же способ подсчёта токенов.
+
+**Другие языки.** Программа переводит не только с русского: в Настройках можно выбрать любой из 15 языков. Мы проверили и их: три текста на разные темы (просьба исправить ошибку в программе, вопрос об отчёте с просьбой написать скрипт, короткая разговорная просьба) переведены на каждый язык и посчитаны счётчиком токенов Claude. В таблице — среднее по трём текстам.
+
+| Язык | Во сколько раз больше токенов, чем на английском | Переплата |
+|---|---|---|
+| Китайский | 1,18 | +18 % |
+| Русский | 1,47 | +47 % |
+| Украинский | 1,53 | +53 % |
+| Португальский | 1,57 | +57 % |
+| Испанский | 1,58 | +58 % |
+| Японский | 1,61 | +61 % |
+| Итальянский | 1,69 | +69 % |
+| Французский | 1,79 | +79 % |
+| Белорусский | 1,83 | +83 % |
+| Польский | 1,91 | +91 % |
+| Турецкий | 1,93 | +93 % |
+| Корейский | 2,01 | +101 % |
+| Казахский | 2,08 | +108 % |
+| Немецкий | 2,09 | +109 % |
+
+Порядок языков почти одинаков на всех трёх текстах; для отдельного текста число может отличаться на несколько процентов. Замер — 13 декабря 2026 года.
 
 Разница касается и вопросов, и ответов: если Claude отвечает на русском, его ответы тоже требуют примерно в 1,4 раза больше токенов. При длительной работе это заметная часть лимита — около трети токенов уходит не на саму задачу, а на язык.
 
@@ -177,3 +200,78 @@ Windows может предупредить, что издатель неизв�
 ## Лицензия
 
 MIT — программу и её код можно свободно использовать, изменять и распространять, сохраняя файл [LICENSE](LICENSE).
+
+## In English
+
+Voice Translate is a free program for Windows 10/11. It lets you work with Claude Desktop in your own language while Claude itself works in English.
+
+- **Your language → English in Claude.** Press a hotkey and speak, or type in a small input bar that stays on top of all windows. The program translates the text into English and puts it into the Claude Desktop input box. You send it yourself: the program never presses Enter.
+- **Claude's replies → your language.** The «💬» button translates Claude's replies with the program's own translator, so no Claude tokens are spent. Headings, lists, tables, links and code keep their formatting.
+- **Reading aloud.** The translation can be read aloud with a natural Microsoft voice; if that service doesn't answer, Google Translate's voice reads it, and without internet the Windows voice does.
+- **Free from the start.** Speech recognition (Google) and translation work without any keys right after installation. Optional: Yandex Translate and Yandex SpeechKit with your own key, and offline speech recognition (Whisper).
+
+The program's own menus and windows are in Russian. The languages are chosen in Settings → «Языки»: 15 languages are available, Russian → English by default.
+
+### Why: token use
+
+Claude counts work in tokens, small pieces of text. Tokens use up your subscription limits, and with the API they set the price. The same text takes more tokens in other languages than in English. We measured this with Claude's own token counter: three texts on different topics, each translated into all 15 languages of the program. The table shows the average of the three texts.
+
+| Language | Tokens compared with English | Extra |
+|---|---|---|
+| English | 1.00 | — |
+| Chinese | 1.18 | +18% |
+| Russian | 1.47 | +47% |
+| Ukrainian | 1.53 | +53% |
+| Portuguese | 1.57 | +57% |
+| Spanish | 1.58 | +58% |
+| Japanese | 1.61 | +61% |
+| Italian | 1.69 | +69% |
+| French | 1.79 | +79% |
+| Belarusian | 1.83 | +83% |
+| Polish | 1.91 | +91% |
+| Turkish | 1.93 | +93% |
+| Korean | 2.01 | +101% |
+| Kazakh | 2.08 | +108% |
+| German | 2.09 | +109% |
+
+The order of the languages is almost the same for each of the three texts; for a single text a number can differ by a few percent. Opus, Sonnet and Haiku (version 5.5) count tokens the same way, so the table holds for all three. Measured on 13 December 2026.
+
+The extra cost applies both ways: Claude's replies in your language would cost the same extra. So the program gives Claude English and translates the replies back itself, without spending Claude tokens.
+
+### Installation
+
+1. Download **`VoiceTranslate-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/voice-translate/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Voice Translate`); no administrator rights and no Python are needed.
+2. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
+3. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
+
+### First steps
+
+1. Open Claude Desktop.
+2. Press **Ctrl+Alt+Space** and say a phrase.
+3. Press **Ctrl+Alt+Space** again. In a couple of seconds the translation appears in Claude's input box. Check it and press Enter yourself.
+
+Or type the text in the input bar and press **Enter**: the translation goes into Claude the same way. **Shift+Enter** starts a new line.
+
+### Hotkeys
+
+| Keys | What they do |
+|---|---|
+| Ctrl+Alt+Space | start recording / stop recording and paste the translation |
+| Ctrl+Alt+T | open a window for typing text |
+| Ctrl+Alt+R | translate the text in the clipboard into your language |
+
+Keys can be changed in Settings, tab «Клавиши». There you can also set keys for translating Claude's reply, reading aloud and showing or hiding the input bar.
+
+### Translating Claude's replies
+
+- **The «💬» button** in the input bar (it shows your language code, for example RU or DE) translates the last finished reply in the open Claude session and shows it in a window above the bar.
+- **While Claude is still writing**, the button translates what is already written; press it again to add the rest.
+- **How many replies:** by default the program decides itself: several short replies (one or two sentences) are translated together, up to five; a long reply is translated alone. Right-click the button to choose one, two or three replies instead.
+- **In the translation window:** «Копировать» (Copy) copies the whole translation, or only the part you selected with the mouse; right-click the text for a copy menu. «🔊 Читать вслух» (Read aloud) and «✕» (Close).
+- **Automatic translation** (a checkbox in Settings): each finished reply is translated by itself, and can also be read aloud.
+
+The Claude window must be visible on screen (not minimized or fully covered by another window). The program takes the reply with Claude's own Copy button and then restores everything that was in your clipboard.
+
+### Support the author
+
+The program is free, and all features are available without payment. If it helps you, you can send any amount on Boosty: **[support the author](https://boosty.to/kopanev_a/donate)**. Boosty will ask you to sign in.
