@@ -68,7 +68,7 @@ Claude учитывает объём работы не в словах, а в т
 
 Windows может предупредить, что издатель неизвестен: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае».
 
-1. Скачайте **`VoiceTranslate-Setup-<версия>.exe`** из раздела [Releases](https://github.com/kopanev953666/voice-translate/releases/latest) и запустите его. Программа ставится в папку пользователя (`%LOCALAPPDATA%\Programs\Voice Translate`), права администратора не нужны. Python не нужен.
+1. Скачайте **`VoiceTranslate-Setup-<версия>.exe`** из раздела [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) и запустите его. Программа ставится в папку пользователя (`%LOCALAPPDATA%\Programs\Voice Translate`), права администратора не нужны. Python не нужен.
 2. Мастер установки говорит на языке Windows (если такого языка в нём нет — по-английски) и первым делом спрашивает, на каком из 15 языков будет программа; названия языков показаны на языке установщика. При обновлении заранее выбран язык, который программа уже использует.
 3. Мастер установки предложит ярлык на рабочем столе и сразу запустит программу. Она также появится в меню «Пуск».
 4. Чёрного окна не будет — у часов появится серый значок с микрофоном, а внизу экрана — строка ввода.
@@ -211,7 +211,7 @@ Windows может предупредить, что издатель неизв�
 
 ## Исходный код
 
-В репозитории лежит исходный код программы (папка `voicetranslate`). Обычным пользователям он не нужен — достаточно установщика из [Releases](https://github.com/kopanev953666/voice-translate/releases/latest).
+В репозитории лежит исходный код программы (папка `voicetranslate`). Обычным пользователям он не нужен — достаточно установщика из [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest).
 
 Запуск из исходного кода (нужен Python 3.11 или новее):
 
@@ -225,7 +225,7 @@ Windows может предупредить, что издатель неизв�
 
 - **Можно:** бесплатно пользоваться программой в личных некоммерческих целях (для себя, учёбы, хобби), а также учебным, благотворительным, научным и государственным организациям.
 - **Нельзя:** использовать её в коммерческой работе, изменять её, распространять копии (в том числе выкладывать установщик на другие сайты) и делать на её основе свои программы. Делиться можно ссылкой на эту страницу.
-- **Для коммерческого использования** нужно отдельное разрешение — напишите автору через [Issues](https://github.com/kopanev953666/voice-translate/issues).
+- **Для коммерческого использования** нужно отдельное разрешение — напишите автору через [Issues](https://github.com/kopanev953666/Translator-for-the-Neural-Client/issues).
 
 Это краткий пересказ; юридически действует только текст в файле [LICENSE](LICENSE).
 
@@ -271,7 +271,7 @@ The extra cost applies both ways: Claude's replies in your language would cost t
 
 ### Installation
 
-1. Download **`VoiceTranslate-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/voice-translate/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Voice Translate`); no administrator rights and no Python are needed.
+1. Download **`VoiceTranslate-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Voice Translate`); no administrator rights and no Python are needed.
 2. The installer speaks your Windows language (English if it doesn't have it) and first asks which of the 15 languages the program should use; the language names are shown in the installer's language. When updating, the language the program already uses is preselected.
 3. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
 4. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
@@ -326,4 +326,4 @@ For personal, non-commercial use the program is free, and all features are avail
 
 ### License
 
-From version 1.0.40 the program is licensed under [PolyForm Strict 1.0.0](LICENSE). In short: you may use it for free for personal, non-commercial purposes (and so may educational, charitable, research and government organizations). You may not use it in commercial work, change it, share copies (including uploading the installer elsewhere) or build your own programs on it; share a link to this page instead. For commercial use, ask the author via [Issues](https://github.com/kopanev953666/voice-translate/issues). Only the text in [LICENSE](LICENSE) is legally binding.
+From version 1.0.40 the program is licensed under [PolyForm Strict 1.0.0](LICENSE). In short: you may use it for free for personal, non-commercial purposes (and so may educational, charitable, research and government organizations). You may not use it in commercial work, change it, share copies (including uploading the installer elsewhere) or build your own programs on it; share a link to this page instead. For commercial use, ask the author via [Issues](https://github.com/kopanev953666/Translator-for-the-Neural-Client/issues). Only the text in [LICENSE](LICENSE) is legally binding.

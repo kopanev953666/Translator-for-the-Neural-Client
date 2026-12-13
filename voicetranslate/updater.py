@@ -22,13 +22,14 @@ from .errors import VTError
 
 log = logging.getLogger(__name__)
 
-REPO = "kopanev953666/voice-translate"
-# the repository may later be renamed to this; its download links are trusted too, so versions from 1.0.40 on
-# keep updating after the rename (versions up to 1.0.39 trust only the old name: rename only when they are rare)
-FUTURE_REPO = "kopanev953666/neural-client-translator"
+REPO = "kopanev953666/Translator-for-the-Neural-Client"     # renamed from voice-translate on 2026-12-13
+# download links are trusted only from our repository; its earlier names are kept, so a copy keeps updating
+# if GitHub still hands out links with an old name. Versions up to 1.0.40 trust only the old names.
+OLD_REPOS = ("kopanev953666/voice-translate", "kopanev953666/neural-client-translator")
+FUTURE_REPO = OLD_REPOS[1]
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
-DOWNLOAD_PREFIXES = (DOWNLOAD_PREFIX, f"https://github.com/{FUTURE_REPO}/releases/download/")
+DOWNLOAD_PREFIXES = (DOWNLOAD_PREFIX,) + tuple(f"https://github.com/{r}/releases/download/" for r in OLD_REPOS)
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "VoiceTranslate-updater"}
 TIMEOUT = 20                  # seconds for the version check (GitHub sometimes answers slowly); runs in the background
 CHECK_DELAY_MS = 10_000       # after start, so the check never slows the program down
