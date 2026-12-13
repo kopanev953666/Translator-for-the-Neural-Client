@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import threading
 from typing import Callable
 
@@ -9,7 +11,7 @@ import numpy as np
 
 from .errors import AudioError
 
-MSG_NO_MIC = "Микрофон не найден или занят"
+MSG_NO_MIC = _T("Микрофон не найден или занят")
 MIN_SPEECH_SECONDS = 0.3
 
 

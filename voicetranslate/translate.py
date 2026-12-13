@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 from typing import Protocol
 
 import requests
@@ -15,9 +17,9 @@ MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 MYMEMORY_CHUNK = 450       # MyMemory accepts up to 500 characters per request
 TIMEOUT = 15
 
-MSG_NO_KEY = "Не задан ключ Yandex Cloud — откройте Настройки"
-MSG_BAD_KEY = "Ключ Yandex Cloud не подошёл"
-MSG_NETWORK = "Нет связи с сервисом перевода"
+MSG_NO_KEY = _T("Не задан ключ Yandex Cloud — откройте Настройки")
+MSG_BAD_KEY = _T("Ключ Yandex Cloud не подошёл")
+MSG_NETWORK = _T("Нет связи с сервисом перевода")
 
 
 class Translator(Protocol):
@@ -27,7 +29,7 @@ class Translator(Protocol):
 
 
 class YandexTranslator:
-    name = "Яндекс"
+    name = _T("Яндекс")
 
     def __init__(self, api_key: str, folder_id: str = ""):
         self._api_key = api_key
@@ -52,15 +54,15 @@ class YandexTranslator:
         except (requests.ConnectionError, requests.Timeout):
             raise NetworkError(MSG_NETWORK) from None
         except requests.RequestException:
-            raise TranslationError("Ошибка запроса к Яндекс Переводчику") from None
+            raise TranslationError(_T("Ошибка запроса к Яндекс Переводчику")) from None
         if resp.status_code in (401, 403):
             raise AuthError(MSG_BAD_KEY)
         if resp.status_code != 200:
-            raise TranslationError(f"Яндекс Переводчик вернул ошибку (код {resp.status_code})")
+            raise TranslationError(_T("Яндекс Переводчик вернул ошибку (код {status_code})", status_code=resp.status_code))
         try:
             return "".join(item["text"] for item in resp.json()["translations"])
         except (ValueError, KeyError, TypeError):
-            raise TranslationError("Яндекс Переводчик вернул непонятный ответ") from None
+            raise TranslationError(_T("Яндекс Переводчик вернул непонятный ответ")) from None
 
 
 class GoogleFreeTranslator:
@@ -73,16 +75,16 @@ class GoogleFreeTranslator:
         except (requests.ConnectionError, requests.Timeout):
             raise NetworkError(MSG_NETWORK) from None
         except requests.RequestException:
-            raise TranslationError("Ошибка запроса к Google") from None
+            raise TranslationError(_T("Ошибка запроса к Google")) from None
         if resp.status_code == 429:
-            raise TranslationError("Google временно отказывает: слишком много запросов (код 429)")
+            raise TranslationError(_T("Google временно отказывает: слишком много запросов (код 429)"))
         if resp.status_code != 200:
-            raise TranslationError(f"Google вернул ошибку (код {resp.status_code})")
+            raise TranslationError(_T("Google вернул ошибку (код {status_code})", status_code=resp.status_code))
         try:
             segments = resp.json()[0]
             return "".join(seg[0] for seg in segments if seg and isinstance(seg[0], str))
         except (ValueError, KeyError, IndexError, TypeError):
-            raise TranslationError("Google вернул непонятный ответ") from None
+            raise TranslationError(_T("Google вернул непонятный ответ")) from None
 
 
 def split_for_limit(text: str, limit: int = MYMEMORY_CHUNK) -> list[str]:
@@ -115,21 +117,21 @@ class MyMemoryTranslator:
         except (requests.ConnectionError, requests.Timeout):
             raise NetworkError(MSG_NETWORK) from None
         except requests.RequestException:
-            raise TranslationError("Ошибка запроса к MyMemory") from None
+            raise TranslationError(_T("Ошибка запроса к MyMemory")) from None
         if resp.status_code == 429:
-            raise TranslationError("MyMemory: дневной лимит бесплатных переводов исчерпан")
+            raise TranslationError(_T("MyMemory: дневной лимит бесплатных переводов исчерпан"))
         if resp.status_code != 200:
-            raise TranslationError(f"MyMemory вернул ошибку (код {resp.status_code})")
+            raise TranslationError(_T("MyMemory вернул ошибку (код {status_code})", status_code=resp.status_code))
         try:
             data = resp.json()
             out = data["responseData"]["translatedText"]
             status = int(data.get("responseStatus", 200))
         except (ValueError, KeyError, TypeError):
-            raise TranslationError("MyMemory вернул непонятный ответ") from None
+            raise TranslationError(_T("MyMemory вернул непонятный ответ")) from None
         if data.get("quotaFinished") or status == 429 or (isinstance(out, str) and out.startswith("MYMEMORY WARNING")):
-            raise TranslationError("MyMemory: дневной лимит бесплатных переводов исчерпан")
+            raise TranslationError(_T("MyMemory: дневной лимит бесплатных переводов исчерпан"))
         if status != 200 or not isinstance(out, str) or not out.strip():
-            raise TranslationError(f"MyMemory не смог перевести (код {status})")
+            raise TranslationError(_T("MyMemory не смог перевести (код {status})", status=status))
         return out
 
     def translate(self, text: str, source: str, target: str) -> str:
@@ -149,7 +151,7 @@ class MyMemoryTranslator:
 
 class FreeTranslator:
     """Free translation without a key: Google first, MyMemory if Google refuses."""
-    name = "бесплатный"
+    name = _T("бесплатный")
 
     def __init__(self, engines: list | None = None):
         self.engines = engines if engines is not None else [GoogleFreeTranslator(), MyMemoryTranslator()]
@@ -163,17 +165,17 @@ class FreeTranslator:
             except VTError as e:
                 errors.append((engine.name, e))
                 continue
-            note = f", {errors[0][0]} недоступен" if errors else ""
+            note = _T(", {value} недоступен", value=errors[0][0]) if errors else ""
             self.last_used = f"{self.name} ({engine.name}{note})"
             return result
         last = errors[-1][1]
         if len(errors) == 1:
             raise last
-        raise type(last)("Бесплатные переводчики недоступны — " + "; ".join(f"{n}: {e}" for n, e in errors)) from None
+        raise type(last)(_T("Бесплатные переводчики недоступны — ") + "; ".join(f"{n}: {e}" for n, e in errors)) from None
 
 
 class AutoTranslator:
-    name = "авто"
+    name = _T("авто")
 
     def __init__(self, primary: Translator | None, fallback: Translator):
         self.primary = primary
@@ -192,7 +194,7 @@ class AutoTranslator:
                 except VTError as e2:
                     raise type(e2)(f"{self.primary.name}: {e}; {self.fallback.name}: {e2}") from None
                 used = getattr(self.fallback, "last_used", "") or self.fallback.name
-                self.last_used = f"{used} ({self.primary.name} недоступен: {e})"
+                self.last_used = _T("{used} ({name} недоступен: {e})", used=used, name=self.primary.name, e=e)
                 return result
         result = self.fallback.translate(text, source, target)
         self.last_used = getattr(self.fallback, "last_used", "") or self.fallback.name

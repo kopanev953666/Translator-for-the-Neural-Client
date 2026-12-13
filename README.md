@@ -12,6 +12,8 @@
 - **Ответы Claude → на ваш язык:** кнопка «💬» (на ней код вашего языка, например RU) переводит ответы Claude самой программой, без токенов Claude, с сохранением оформления (заголовки, списки, таблицы, ссылки, код).
 - **Чтение перевода вслух** естественным нейроголосом Microsoft. Если он недоступен (сервис не отвечает), читает голос Google Переводчика, а без интернета — голос Windows: перевод прочитается в любом случае.
 - Бесплатно и без ключей сразу после установки; по желанию — Яндекс по своему ключу и офлайн-распознавание речи (Whisper).
+- **Меню и окна программы — на 15 языках:** по умолчанию на вашем языке (том, с которого переводите), его можно сменить в настройках.
+- **Не собирает данные и не следит** за вами и компьютером: ни аналитики, ни регистрации (подробнее — в разделе «Конфиденциальность»).
 
 ## Зачем эта программа
 
@@ -65,8 +67,9 @@ Claude учитывает объём работы не в словах, а в т
 Windows может предупредить, что издатель неизвестен: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае».
 
 1. Скачайте **`VoiceTranslate-Setup-<версия>.exe`** из раздела [Releases](https://github.com/kopanev953666/voice-translate/releases/latest) и запустите его. Программа ставится в папку пользователя (`%LOCALAPPDATA%\Programs\Voice Translate`), права администратора не нужны. Python не нужен.
-2. Мастер установки предложит ярлык на рабочем столе и сразу запустит программу. Она также появится в меню «Пуск».
-3. Чёрного окна не будет — у часов появится серый значок с микрофоном, а внизу экрана — строка ввода.
+2. Мастер установки говорит на языке Windows (если такого языка в нём нет — по-английски) и первым делом спрашивает, на каком из 15 языков будет программа; названия языков показаны на языке установщика. При обновлении заранее выбран язык, который программа уже использует.
+3. Мастер установки предложит ярлык на рабочем столе и сразу запустит программу. Она также появится в меню «Пуск».
+4. Чёрного окна не будет — у часов появится серый значок с микрофоном, а внизу экрана — строка ввода.
 
 Обновление — запустите новый установщик поверх: работающую программу он закроет сам, настройки сохранятся. Если у вас стоит версия 1.0.1–1.0.34 (в `C:\Program Files`), установщик закроет программу и предложит удалить прежнюю копию (для этого Windows один раз спросит разрешение).
 Удаление — «Параметры Windows» → «Приложения» → Voice Translate → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\VoiceTranslate`; их можно удалить вручную.
@@ -137,6 +140,7 @@ Windows может предупредить, что издатель неизв�
 ## Настройки
 
 - **Языки** — с какого и на какой переводить. По умолчанию с русского на английский. Если выбрать одинаковые языки, текст вставится без перевода.
+- **Язык программы** — на каком языке меню, окна и сообщения программы: любой из 15 языков, по умолчанию — как язык, с которого переводите. После смены языка программа сама перезапускается.
 - **Способ распознавания речи:**
   - *Google* — бесплатно, без ключа, работает сразу;
   - *Yandex SpeechKit* — нужен ключ Yandex Cloud (см. ниже);
@@ -148,7 +152,7 @@ Windows может предупредить, что издатель неизв�
 - **Запускать вместе с Windows** — программа будет стартовать сама при входе в Windows.
 - **Проверять обновления (GitHub): при запуске и 5 раз в сутки** — при старте и потом каждые 4 часа 48 минут, пока программа работает, она спрашивает GitHub о новой версии и, если она есть, предлагает «Обновить»: скачает установщик, сверит его с GitHub и откроет обычную установку (настройки сохранятся). «Позже» — напомнить при следующей проверке, «Пропустить эту версию» — больше не напоминать о ней. Без галочки программа не проверяет обновления сама; кнопка «Проверить сейчас» — проверить вручную.
 
-Изменения начинают действовать сразу после «Сохранить», перезапуск не нужен.
+Изменения начинают действовать сразу после «Сохранить», перезапуск не нужен (кроме смены языка программы — тогда она перезапускается сама).
 
 ## Ключ Yandex Cloud (необязательно)
 
@@ -173,6 +177,19 @@ Windows может предупредить, что издатель неизв�
 При первом выборе программа сама скачает библиотеку и модель и покажет ход загрузки прямо в окне настроек. Это делается один раз, дальше речь распознаётся без интернета. Если скачать не удалось, останется прежний движок.
 
 Перевод в офлайн-режиме всё равно идёт через интернет (Яндекс или бесплатный переводчик).
+
+## Конфиденциальность
+
+Программа не собирает никаких данных и не следит ни за вами, ни за компьютером: в ней нет аналитики, телеметрии, рекламы, учётных записей и регистрации. Настройки и журнал хранятся только на вашем компьютере (`%APPDATA%\VoiceTranslate`), ключ Яндекса — в зашифрованном виде. Программа ничего не отправляет автору.
+
+В интернет уходит только то, без чего не сделать работу, и только тем службам, которые выполняют её:
+
+- текст для перевода — выбранному переводчику (Google, MyMemory или Яндекс);
+- запись голоса — выбранной службе распознавания (Google или Yandex SpeechKit); с Whisper речь не покидает компьютер;
+- текст для чтения вслух — голосу Microsoft или Google Переводчика (голос Windows работает без интернета);
+- запрос к GitHub о новой версии — его можно выключить галочкой «Проверять обновления».
+
+Микрофон работает только во время записи, которую вы включили сами. Ответы Claude программа читает с экрана лишь тогда, когда вы нажимаете «💬» (или включили автоперевод), и сразу возвращает ваш прежний буфер обмена.
 
 ## Поддержать автора
 
@@ -212,7 +229,10 @@ Voice Translate is a free program for Windows 10/11. It lets you work with Claud
 - **Reading aloud.** The translation can be read aloud with a natural Microsoft voice; if that service doesn't answer, Google Translate's voice reads it, and without internet the Windows voice does.
 - **Free from the start.** Speech recognition (Google) and translation work without any keys right after installation. Optional: Yandex Translate and Yandex SpeechKit with your own key, and offline speech recognition (Whisper).
 
-The program's own menus and windows are in Russian. The languages are chosen in Settings → «Языки»: 15 languages are available, Russian → English by default.
+- **Menus and windows in 15 languages.** By default the program speaks your language (the one you translate from); you can change it in Settings → «Program language». The program restarts itself to switch.
+- **No data collection, no tracking.** No analytics, telemetry, ads, accounts or sign-up; see [Privacy](#privacy).
+
+The translation languages are chosen in Settings: 15 languages are available, Russian → English by default.
 
 ### Why: token use
 
@@ -243,8 +263,9 @@ The extra cost applies both ways: Claude's replies in your language would cost t
 ### Installation
 
 1. Download **`VoiceTranslate-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/voice-translate/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Voice Translate`); no administrator rights and no Python are needed.
-2. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
-3. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
+2. The installer speaks your Windows language (English if it doesn't have it) and first asks which of the 15 languages the program should use; the language names are shown in the installer's language. When updating, the language the program already uses is preselected.
+3. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
+4. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
 
 ### First steps
 
@@ -275,6 +296,19 @@ Keys can be changed in Settings, tab «Клавиши». There you can also set 
 - **Automatic translation** (a checkbox in Settings): each finished reply is translated by itself, and can also be read aloud.
 
 The Claude window must be visible on screen (not minimized or fully covered by another window). The program takes the reply with Claude's own Copy button and then restores everything that was in your clipboard.
+
+### Privacy
+
+The program collects no data and does not monitor you or your computer: there is no analytics, telemetry, ads, accounts or sign-up, and nothing is sent to the author. Settings and the log stay on your computer (`%APPDATA%\VoiceTranslate`); the Yandex key is stored encrypted.
+
+Only what the work needs goes online, and only to the service that does it:
+
+- text to translate — to the translator you chose (Google, MyMemory or Yandex);
+- your voice recording — to the recognition service you chose (Google or Yandex SpeechKit); with Whisper, speech never leaves your computer;
+- text to read aloud — to the Microsoft or Google Translate voice (the Windows voice works offline);
+- a version check to GitHub — you can turn it off with the «Check for updates» box.
+
+The microphone records only when you start a recording. Claude's replies are read from the screen only when you press «💬» (or turn on automatic translation), and your clipboard is restored right after.
 
 ### Support the author
 

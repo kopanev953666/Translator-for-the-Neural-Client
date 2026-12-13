@@ -7,6 +7,8 @@ Nothing is installed without the user: the normal installer opens, with its usua
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import hashlib
 import logging
 import os
@@ -35,9 +37,9 @@ def check_due(last: float | None, now: float, every: float = CHECK_EVERY) -> boo
     return last is None or now - last >= every or now < last
 MAX_SIZE = 300 * 1024 * 1024  # an installer larger than this is not ours
 
-MSG_NO_NETWORK = "Не удалось связаться с GitHub — проверьте интернет и повторите позже"
-MSG_BAD_FILE = "Скачанный файл не совпадает с файлом на GitHub — обновление отменено, попробуйте позже"
-MSG_DOWNLOAD = "Не удалось скачать обновление — проверьте интернет и повторите позже"
+MSG_NO_NETWORK = _T("Не удалось связаться с GitHub — проверьте интернет и повторите позже")
+MSG_BAD_FILE = _T("Скачанный файл не совпадает с файлом на GitHub — обновление отменено, попробуйте позже")
+MSG_DOWNLOAD = _T("Не удалось скачать обновление — проверьте интернет и повторите позже")
 
 
 @dataclass(frozen=True)
@@ -166,5 +168,4 @@ def start_installer(path: Path) -> None:
         os.startfile(str(path))            # ShellExecute: shows the admin prompt the installer asks for
     except OSError as e:
         log.info("installer not started: %s", e)
-        raise VTError("Установщик не запустился. "
-                      f"Его можно запустить вручную: {path}") from None
+        raise VTError(_T("Установщик не запустился. Его можно запустить вручную: {path}", path=path)) from None

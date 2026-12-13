@@ -6,6 +6,8 @@ drawn (reply_render): headings, bold, italic, code, lists, quotes, links (open i
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import time
 from typing import Callable
@@ -71,13 +73,13 @@ class ReplyWindow:
         self._edge(w, "s", height=edge).pack(side="bottom", fill="x")
         head = tk.Frame(w, bg=HEAD_BG)
         head.pack(fill="x")
-        self.title = tk.Label(head, text="Перевод ответа Claude", bg=HEAD_BG, fg=FG, font=head_font, anchor="w")
+        self.title = tk.Label(head, text=_T("Перевод ответа Claude"), bg=HEAD_BG, fg=FG, font=head_font, anchor="w")
         self.title.pack(side="left", padx=(round(12 * k), 0), pady=round(6 * k))
         self.close_btn = self._button(head, "✕", self.hide)
         self.close_btn.pack(side="right", padx=(0, round(6 * k)))
-        self.speak_btn = self._button(head, "🔊 Читать вслух", self._toggle_speak)
+        self.speak_btn = self._button(head, _T("🔊 Читать вслух"), self._toggle_speak)
         self.speak_btn.pack(side="right", padx=round(4 * k))
-        self.copy_btn = self._button(head, "Копировать", self._copy)
+        self.copy_btn = self._button(head, _T("Копировать"), self._copy)
         self.copy_btn.pack(side="right", padx=round(4 * k))
         for wid in (head, self.title):
             wid.bind("<ButtonPress-1>", self._drag_start)
@@ -120,10 +122,10 @@ class ReplyWindow:
         self.text.bind("<<Selection>>", lambda e: self._update_copy_label())
         self.text.bind("<Button-3>", self._context_menu)
         self.menu = tk.Menu(w, tearoff=0)
-        self.menu.add_command(label="Копировать выделенное", command=self._copy_selection)
-        self.menu.add_command(label="Копировать всё", command=self._copy_all)
+        self.menu.add_command(label=_T("Копировать выделенное"), command=self._copy_selection)
+        self.menu.add_command(label=_T("Копировать всё"), command=self._copy_all)
         self.menu.add_separator()
-        self.menu.add_command(label="Выделить всё", command=self._select_all)
+        self.menu.add_command(label=_T("Выделить всё"), command=self._select_all)
         for wid in (head, self.title, self.footer, sb, self.text):
             self._wheel_scrolls_text(wid)
 
@@ -356,10 +358,10 @@ class ReplyWindow:
             return ""
 
     def _copy_label(self) -> str:
-        return "Копировать выделенное" if self._selected().strip() else "Копировать"
+        return _T("Копировать выделенное") if self._selected().strip() else _T("Копировать")
 
     def _update_copy_label(self) -> None:
-        if self.copy_btn.cget("text") != "Скопировано":
+        if self.copy_btn.cget("text") != _T("Скопировано"):
             self.copy_btn.config(text=self._copy_label())
 
     def _copy(self) -> None:
@@ -381,7 +383,7 @@ class ReplyWindow:
         try:
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
-            self.copy_btn.config(text="Скопировано")
+            self.copy_btn.config(text=_T("Скопировано"))
             self.root.after(1500, lambda: self.copy_btn.config(text=self._copy_label()))
         except Exception:
             log.exception("copy failed")
@@ -426,7 +428,7 @@ class ReplyWindow:
             self.speak_now()
 
     def _update_speak_label(self) -> None:
-        self.speak_btn.config(text="■ Остановить" if self._speaking() else "🔊 Читать вслух")
+        self.speak_btn.config(text=_T("■ Остановить") if self._speaking() else _T("🔊 Читать вслух"))
 
     def _poll_speaking(self) -> None:
         if self._poll_job is not None:

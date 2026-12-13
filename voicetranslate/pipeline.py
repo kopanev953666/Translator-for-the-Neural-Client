@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 from dataclasses import dataclass
 
 from .audio import is_silent
@@ -9,7 +11,7 @@ from .errors import EmptySpeechError
 from .stt import SAMPLE_RATE, make_recognizer
 from .translate import make_translator, translate_text
 
-NO_TRANSLATION = "без перевода"
+NO_TRANSLATION = _T("без перевода")
 
 
 @dataclass
@@ -28,7 +30,7 @@ def insert_text(text: str, target: str = "claude") -> None:
 def process_text(text: str, s, translator=None, inserter=insert_text) -> Result:
     original = (text or "").strip()
     if not original:
-        raise EmptySpeechError("Пустой текст")
+        raise EmptySpeechError(_T("Пустой текст"))
     if s.source_lang == s.target_lang:
         translated, used = original, NO_TRANSLATION
     else:
@@ -42,11 +44,11 @@ def process_text(text: str, s, translator=None, inserter=insert_text) -> Result:
 def recognize_audio(pcm: bytes, s, recognizer=None) -> str:
     """Speech -> text in the source language, nothing translated or inserted (dictation into the input bar)."""
     if is_silent(pcm, sample_rate=SAMPLE_RATE):
-        raise EmptySpeechError("Речь не распознана")
+        raise EmptySpeechError(_T("Речь не распознана"))
     r = recognizer if recognizer is not None else make_recognizer(s)
     text = r.recognize(pcm, s.source_lang)
     if not text or not text.strip():
-        raise EmptySpeechError("Речь не распознана")
+        raise EmptySpeechError(_T("Речь не распознана"))
     return text.strip()
 
 

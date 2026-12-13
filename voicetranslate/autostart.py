@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import base64
 import ctypes
 import subprocess
@@ -37,7 +39,7 @@ def launch_command(project_dir: Path = PROJECT_DIR) -> tuple[Path, str, Path]:
 def _special_folder(csidl: int) -> Path:
     buf = ctypes.create_unicode_buffer(260)
     if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) != 0:
-        raise VTError("Не удалось найти системную папку Windows")
+        raise VTError(_T("Не удалось найти системную папку Windows"))
     return Path(buf.value)
 
 
@@ -76,9 +78,9 @@ def create_shortcut(lnk: Path, project_dir: Path = PROJECT_DIR, icon: Path | Non
     try:
         proc = runner(cmd, capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
     except OSError:
-        raise VTError("Не удалось создать ярлык: PowerShell недоступен") from None
+        raise VTError(_T("Не удалось создать ярлык: PowerShell недоступен")) from None
     if proc.returncode != 0:
-        raise VTError(f"Не удалось создать ярлык {Path(lnk).name}")
+        raise VTError(_T("Не удалось создать ярлык {name}", name=Path(lnk).name))
 
 
 def is_autostart_enabled(folder: Path | None = None) -> bool:
@@ -94,4 +96,4 @@ def set_autostart(enabled: bool, folder: Path | None = None, icon: Path | None =
         try:
             lnk.unlink(missing_ok=True)
         except OSError:
-            raise VTError("Не удалось убрать программу из автозагрузки") from None
+            raise VTError(_T("Не удалось убрать программу из автозагрузки")) from None

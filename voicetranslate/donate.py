@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import webbrowser
 from dataclasses import replace
@@ -13,13 +15,13 @@ log = logging.getLogger(__name__)
 # one place for the link: tray menu, Settings and the reminder all use it
 URL = "https://boosty.to/kopanev_a/donate"
 
-LINK_TEXT = "Поддержать автора"
-FREE_TEXT = "Программа бесплатная."
-TITLE = "Voice Translate бесплатный"
-BODY = ("Вы пользуетесь программой уже неделю. Если она помогает, можно поддержать автора на Boosty. "
-        "Это добровольно: все функции остаются бесплатными. Для перевода денег Boosty попросит войти.")
-HINT = "Это окно появляется один раз и закрывается само"
-NEVER_TEXT = "Больше не показывать"
+LINK_TEXT = _T("Поддержать автора")
+FREE_TEXT = _T("Программа бесплатная.")
+TITLE = _T("Voice Translate бесплатный")
+BODY = (_T("Вы пользуетесь программой уже неделю. Если она помогает, можно поддержать автора на Boosty. "
+        "Это добровольно: все функции остаются бесплатными. Для перевода денег Boosty попросит войти."))
+HINT = _T("Это окно появляется один раз и закрывается само")
+NEVER_TEXT = _T("Больше не показывать")
 
 REMINDER_AFTER = 7 * 24 * 3600      # seconds between the first start and the reminder
 CHECK_DELAY_MS = 60_000             # not on top of the start message

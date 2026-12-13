@@ -8,6 +8,8 @@ Threads:
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import queue
 import sys
@@ -17,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from . import autostart, donate, pipeline
+from . import autostart, donate, i18n, pipeline
 from .audio import Recorder
 from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, load_settings, save_settings
 from .errors import InsertError, VTError
@@ -27,28 +29,28 @@ log = logging.getLogger("voicetranslate")
 
 APP_TITLE = "Voice Translate"
 ICON_PATH = APP_DIR / "icon.ico"
-MSG_WAIT = "Подождите…"
-MSG_UNEXPECTED = "Непредвиденная ошибка — подробности в журнале voicetranslate.log"
+MSG_WAIT = _T("Подождите…")
+MSG_UNEXPECTED = _T("Непредвиденная ошибка — подробности в журнале voicetranslate.log")
 
 STATE_COLORS = {"idle": "#8a8f98", "recording": "#e53935", "busy": "#f4b400"}
-STATE_TITLES = {"idle": "Voice Translate — ожидание", "recording": "Voice Translate — идёт запись",
-                "busy": "Voice Translate — обработка"}
+STATE_TITLES = {"idle": _T("Voice Translate — ожидание"), "recording": _T("Voice Translate — идёт запись"),
+                "busy": _T("Voice Translate — обработка")}
 
-STT_ENGINES = {"google": "Google — бесплатно, без ключа",
-               "yandex": "Yandex SpeechKit — нужен ключ",
-               "whisper": "Whisper — на этом компьютере, без интернета"}
-WHISPER_MODELS = {"base": "base — быстрая, ~150 МБ",
-                  "small": "small — сбалансированная, ~500 МБ",
-                  "medium": "medium — самая точная, ~1,5 ГБ"}
-VOICES = {"neural:female": "Естественный, женский (Microsoft, нужен интернет)",
-          "neural:male": "Естественный, мужской (Microsoft, нужен интернет)",
-          "windows:female": "Голос Windows (без интернета, звучит менее естественно)"}
-REPLY_COUNTS = {0: "Авто: короткие ответы — до пяти, длинный — один", 1: "Последний ответ",
-                2: "Два последних ответа", 3: "Три последних ответа"}
-RATES = {-20: "Медленнее", 0: "Обычная", 20: "Быстрее", 40: "Ещё быстрее"}
-TRANSLATORS = {"auto": "Авто: Яндекс, если есть ключ, иначе бесплатный",
-               "yandex": "Только Яндекс (нужен ключ)",
-               "free": "Только бесплатный (без ключа)"}
+STT_ENGINES = {"google": _T("Google — бесплатно, без ключа"),
+               "yandex": _T("Yandex SpeechKit — нужен ключ"),
+               "whisper": _T("Whisper — на этом компьютере, без интернета")}
+WHISPER_MODELS = {"base": _T("base — быстрая, ~150 МБ"),
+                  "small": _T("small — сбалансированная, ~500 МБ"),
+                  "medium": _T("medium — самая точная, ~1,5 ГБ")}
+VOICES = {"neural:female": _T("Естественный, женский (Microsoft, нужен интернет)"),
+          "neural:male": _T("Естественный, мужской (Microsoft, нужен интернет)"),
+          "windows:female": _T("Голос Windows (без интернета, звучит менее естественно)")}
+REPLY_COUNTS = {0: _T("Авто: короткие ответы — до пяти, длинный — один"), 1: _T("Последний ответ"),
+                2: _T("Два последних ответа"), 3: _T("Три последних ответа")}
+RATES = {-20: _T("Медленнее"), 0: _T("Обычная"), 20: _T("Быстрее"), 40: _T("Ещё быстрее")}
+TRANSLATORS = {"auto": _T("Авто: Яндекс, если есть ключ, иначе бесплатный"),
+               "yandex": _T("Только Яндекс (нужен ключ)"),
+               "free": _T("Только бесплатный (без ключа)")}
 
 
 def reply_label(lang: str) -> str:
@@ -56,8 +58,13 @@ def reply_label(lang: str) -> str:
     return (lang or "ru")[:2].upper()
 
 
+# interface languages that write language names in a sentence in lower case
+LOWER_NAMES = ("ru", "uk", "be", "kk", "fr", "es", "it", "pt", "pl")
+
+
 def reply_tip(lang: str) -> str:
-    return f"Перевести ответы Claude на {LANGUAGES.get(lang, lang).lower()}"
+    name = LANGUAGES.get(lang, lang)
+    return _T("Перевести ответы Claude на {value}", value=name.lower() if i18n.language() in LOWER_NAMES else name)
 
 
 def _start_daemon(fn: Callable[[], None]) -> None:
@@ -127,8 +134,8 @@ class Controller:
             self._set_state("recording")
         if dictation is None:
             key = normalize_hotkey(self.settings.hotkey_record)
-            how = f"Нажмите {pretty_hotkey(key)} ещё раз" if key else "Выберите «Записать» в меню значка ещё раз"
-            self.ui.show_message("progress", f"Идёт запись… {how}, чтобы закончить")
+            how = _T("Нажмите {hotkey} ещё раз", hotkey=pretty_hotkey(key)) if key else _T("Выберите «Записать» в меню значка ещё раз")
+            self.ui.show_message("progress", _T("Идёт запись… {how}, чтобы закончить", how=how))
 
     def _on_autostop(self) -> None:
         self.stop_recording()
@@ -147,10 +154,10 @@ class Controller:
         if pcm is None:
             return
         if dictation is not None:
-            self.ui.show_message("progress", "Распознаю…")
+            self.ui.show_message("progress", _T("Распознаю…"))
             self.spawn(lambda: self._dictate(pcm, dictation))
             return
-        self.ui.show_message("progress", "Распознаю и перевожу…")
+        self.ui.show_message("progress", _T("Распознаю и перевожу…"))
         self.spawn(lambda: self._work(lambda s, ins: self.process_audio(pcm, s, inserter=ins)))
 
     def stop_and_send(self, typed: str, on_sent: Callable[[], None] | None = None) -> None:
@@ -159,7 +166,7 @@ class Controller:
         pcm, _dictation = self._take_recording()
         if pcm is None:
             return
-        self.ui.show_message("progress", "Распознаю и перевожу…")
+        self.ui.show_message("progress", _T("Распознаю и перевожу…"))
 
         def job(s, ins):
             speech = self.recognize_audio(pcm, s)
@@ -170,7 +177,7 @@ class Controller:
     def _dictate(self, pcm: bytes, dictation: Callable[[str], None]) -> None:
         try:
             text = self.recognize_audio(pcm, self.settings)
-            self.ui.show_message("done", "Готово — проверьте текст и нажмите Enter")   # ends «Распознаю…»
+            self.ui.show_message("done", _T("Готово — проверьте текст и нажмите Enter"))   # ends «Распознаю…»
             dictation(text)
         except VTError as e:
             self.ui.show_message("error", str(e))
@@ -194,7 +201,7 @@ class Controller:
         if busy:
             self.ui.show_message("info", MSG_WAIT)
             return False
-        self.ui.show_message("progress", "Перевожу…")
+        self.ui.show_message("progress", _T("Перевожу…"))
         self.spawn(lambda: self._work(lambda s, ins: self.process_text(text, s, inserter=ins), on_sent))
         return True
 
@@ -236,7 +243,7 @@ class Controller:
             try:
                 self.save(new)
             except OSError:
-                raise VTError("Не удалось сохранить настройки") from None
+                raise VTError(_T("Не удалось сохранить настройки")) from None
         except VTError:
             if self.hotkeys is not None:
                 self.hotkeys.register_map(hotkey_map(old))
@@ -324,7 +331,7 @@ class HotkeyManager:
             try:
                 self._handles.append(kb.add_hotkey(combo, self._once_per_press(combo, self.callbacks[action])))
             except Exception:
-                raise VTError(f"Некорректная комбинация клавиш «{combo}» — оставлены прежние") from None
+                raise VTError(_T("Некорректная комбинация клавиш «{combo}» — оставлены прежние", combo=combo)) from None
 
     def register(self, record: str, text: str, reply: str = "") -> None:
         self.register_map({"record": record, "text": text, "reply": reply})
@@ -336,7 +343,7 @@ class HotkeyManager:
         problem = hotkey_conflict(combos) or next((hotkey_problem(c) for c in combos.values() if hotkey_problem(c)),
                                                   None)
         if problem:
-            raise VTError(f"{problem} — оставлены прежние клавиши")
+            raise VTError(_T("{problem} — оставлены прежние клавиши", problem=problem))
         key = tuple((a, combos[a]) for a in self.callbacks if a in combos)
         if self.current == key and (self._handles or not key):
             return
@@ -436,18 +443,18 @@ WARN = "#f2cc60"         # something failed, but the program coped
 
 WELCOME_MS = 20000         # the start message: long enough to read it and note the keys
 HOVER_LEAVE_MS = 4000      # a message held by the mouse goes away this long after the mouse leaves
-CLOSE_HINT = "Закроется через 20 секунд · наведите мышь — подождёт, щёлкните — закроется"
+CLOSE_HINT = _T("Закроется через 20 секунд · наведите мышь — подождёт, щёлкните — закроется")
 
 
-WELCOME_TEXTS = {"record": "начать или закончить запись", "text": "окно для ввода текста",
-                 "reply": "перевести скопированный текст", "last_reply": "перевести ответ Claude",
-                 "speak": "читать перевод вслух / остановить", "bar": "показать / скрыть строку ввода"}
+WELCOME_TEXTS = {"record": _T("начать или закончить запись"), "text": _T("окно для ввода текста"),
+                 "reply": _T("перевести скопированный текст"), "last_reply": _T("перевести ответ Claude"),
+                 "speak": _T("читать перевод вслух / остановить"), "bar": _T("показать / скрыть строку ввода")}
 
 
 def welcome_lines(s) -> list[str]:
     """The keys that are set, one line each (actions without a key are not listed)."""
     lines = [f"{pretty_hotkey(combo)} — {WELCOME_TEXTS[a]}" for a, combo in hotkey_map(s).items() if combo]
-    return lines + ["Кнопка «💬» в строке — перевести ответ Claude"]
+    return lines + [_T("Кнопка «💬» в строке — перевести ответ Claude")]
 
 
 class StatusWindow:
@@ -529,7 +536,7 @@ class StatusWindow:
             self._schedule_hide(None)
         elif kind == "error":
             self._progress = None
-            self._set("Ошибка", l2=text, l3=CLOSE_HINT, title_fg=ERR)
+            self._set(_T("Ошибка"), l2=text, l3=CLOSE_HINT, title_fg=ERR)
             self.line2.config(fg=ERR)
             self._schedule_hide(WELCOME_MS)
             self._hold_if_pointer_inside()
@@ -584,11 +591,11 @@ class StatusWindow:
         self.line2.config(fg=FG)
         # the same rules as the start message: WELCOME_MS, held under the mouse, a click closes
         if error:
-            self._set("Перевод готов, но не вставлен", l1=original, l2=translated, l3=f"{error}\n{CLOSE_HINT}",
+            self._set(_T("Перевод готов, но не вставлен"), l1=original, l2=translated, l3=f"{error}\n{CLOSE_HINT}",
                       title_fg=ERR, l3_fg=ERR)
         else:
-            self._set("Вставлено", l1=original, l2=translated,
-                      l3=f"Переводчик: {translator_used}\n{CLOSE_HINT}", title_fg=OK)
+            self._set(_T("Вставлено"), l1=original, l2=translated,
+                      l3=_T("Переводчик: {translator_used}\n{CLOSE_HINT}", translator_used=translator_used, CLOSE_HINT=CLOSE_HINT), title_fg=OK)
         self._schedule_hide(WELCOME_MS)
         self._hold_if_pointer_inside()
 
@@ -613,9 +620,9 @@ class UpdateWindow:
         self.text.pack(fill="x", padx=12, pady=(0, 6))
         self.buttons = tk.Frame(w, bg=BG)
         self.buttons.pack(fill="x", padx=12, pady=(0, 6))
-        self.update_btn = self._button("Обновить", on_update, primary=True)
-        self.later_btn = self._button("Позже", self.hide)
-        self.skip_btn = self._button("Пропустить эту версию", on_skip)
+        self.update_btn = self._button(_T("Обновить"), on_update, primary=True)
+        self.later_btn = self._button(_T("Позже"), self.hide)
+        self.skip_btn = self._button(_T("Пропустить эту версию"), on_skip)
         self.hint = tk.Label(w, font=("Segoe UI", 9), fg=MUTED, **pad)
         self.hint.pack(fill="x", padx=12, pady=(0, 10))
         w.bind("<Enter>", lambda e: self._schedule_hide(None))
@@ -658,11 +665,10 @@ class UpdateWindow:
     def offer(self, version: str, current: str) -> None:
         self._closable = True
         self.win.unbind("<Button-1>")            # set by error(): a click there closes; here the buttons act
-        self.title.config(text=f"Доступна новая версия {version}", fg=OK)
-        self.text.config(text=f"Сейчас у вас {current}. Обновление скачается с GitHub, затем откроется "
-                              "обычный установщик; настройки и клавиши сохранятся.", fg=FG)
+        self.title.config(text=_T("Доступна новая версия {version}", version=version), fg=OK)
+        self.text.config(text=_T("Сейчас у вас {current}. Обновление скачается с GitHub, затем откроется обычный установщик; настройки и клавиши сохранятся.", current=current), fg=FG)
         self.buttons.pack(fill="x", padx=12, pady=(0, 6), before=self.hint)
-        self.hint.config(text="Окно закроется само через 20 секунд. Наведите мышь — подождёт")
+        self.hint.config(text=_T("Окно закроется само через 20 секунд. Наведите мышь — подождёт"))
         self._place()
         self._schedule_hide(WELCOME_MS)
 
@@ -670,15 +676,15 @@ class UpdateWindow:
         self._closable = False
         self._schedule_hide(None)
         self.buttons.pack_forget()
-        self.title.config(text="Скачиваю обновление…", fg=OK)
+        self.title.config(text=_T("Скачиваю обновление…"), fg=OK)
         self.text.config(text=f"{pct} %", fg=FG)
-        self.hint.config(text="Когда файл скачается и пройдёт проверку, программа закроется и откроется установщик")
+        self.hint.config(text=_T("Когда файл скачается и пройдёт проверку, программа закроется и откроется установщик"))
         self._place()
 
     def error(self, text: str) -> None:
         self._closable = True
         self.buttons.pack_forget()
-        self.title.config(text="Обновление не удалось", fg=ERR)
+        self.title.config(text=_T("Обновление не удалось"), fg=ERR)
         self.text.config(text=text, fg=ERR)
         self.hint.config(text=CLOSE_HINT)
         self.win.bind("<Button-1>", lambda e: self.hide())
@@ -771,7 +777,7 @@ class TextWindow:
         from tkinter import ttk
         self.app = app
         w = self.win = tk.Toplevel(root)
-        w.title("Voice Translate — ввод текста")
+        w.title(_T("Voice Translate — ввод текста"))
         w.attributes("-topmost", True)
         w.protocol("WM_DELETE_WINDOW", self.hide)
         frame = ttk.Frame(w, padding=10)
@@ -780,12 +786,12 @@ class TextWindow:
         self.caption.pack(anchor="w")
         self.text = tk.Text(frame, width=64, height=7, wrap="word", font=("Segoe UI", 11), undo=True)
         self.text.pack(fill="both", expand=True, pady=6)
-        self.hint = ttk.Label(frame, text="Ctrl+Enter — перевести и вставить · Esc — закрыть")
+        self.hint = ttk.Label(frame, text=_T("Ctrl+Enter — перевести и вставить · Esc — закрыть"))
         self.hint.pack(anchor="w")
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Закрыть", command=self.hide).pack(side="right")
-        ttk.Button(buttons, text="Перевести и вставить", command=self.submit).pack(side="right", padx=6)
+        ttk.Button(buttons, text=_T("Закрыть"), command=self.hide).pack(side="right")
+        ttk.Button(buttons, text=_T("Перевести и вставить"), command=self.submit).pack(side="right", padx=6)
         for widget in (w, self.text):
             widget.bind("<Control-Return>", self._on_ctrl_enter)
             widget.bind("<Control-KP_Enter>", self._on_ctrl_enter)
@@ -799,8 +805,8 @@ class TextWindow:
     def show(self) -> None:
         s = self.app.controller.settings
         src, dst = LANGUAGES.get(s.source_lang, s.source_lang), LANGUAGES.get(s.target_lang, s.target_lang)
-        self.caption.config(text=f"Текст ({src} → {dst}):")
-        self.hint.config(text="Ctrl+Enter — перевести и вставить · Esc — закрыть", foreground="")
+        self.caption.config(text=_T("Текст ({src} → {dst}):", src=src, dst=dst))
+        self.hint.config(text=_T("Ctrl+Enter — перевести и вставить · Esc — закрыть"), foreground="")
         w = self.win
         w.deiconify()
         w.update_idletasks()
@@ -821,7 +827,7 @@ class TextWindow:
     def submit(self) -> None:
         text = self.text.get("1.0", "end-1c")
         if not text.strip():
-            self.hint.config(text="Введите текст — пустой текст не отправляется", foreground=ERR)
+            self.hint.config(text=_T("Введите текст — пустой текст не отправляется"), foreground=ERR)
             return
         if self.app.controller.state != "idle":
             self.app.controller.ui.show_message("info", MSG_WAIT)
@@ -854,9 +860,9 @@ class HotkeyEditor:
             value = ttk.Label(cell, text="", width=24, relief="sunken", padding=(6, 2))
             value.pack(side="left")
             self.labels[action] = value
-            ttk.Button(cell, text="Изменить", width=9, command=lambda a=action: self.start(a)).pack(side="left", padx=(6, 0))
-            ttk.Button(cell, text="Убрать", width=7, command=lambda a=action: self.set(a, "")).pack(side="left", padx=(4, 0))
-            ttk.Button(cell, text="По умолчанию", command=lambda a=action: self.set(a, self.defaults[a])).pack(
+            ttk.Button(cell, text=_T("Изменить"), width=9, command=lambda a=action: self.start(a)).pack(side="left", padx=(6, 0))
+            ttk.Button(cell, text=_T("Убрать"), width=7, command=lambda a=action: self.set(a, "")).pack(side="left", padx=(4, 0))
+            ttk.Button(cell, text=_T("По умолчанию"), command=lambda a=action: self.set(a, self.defaults[a])).pack(
                 side="left", padx=(4, 0))
             row += 1
         self.message = ttk.Label(f, text="", foreground=ERR, wraplength=520)
@@ -886,7 +892,7 @@ class HotkeyEditor:
         self.cancel()
         self.capturing, self.mods = action, set()
         self.message.config(text="")
-        self.labels[action].config(text="Нажмите клавиши… (Esc — отмена)")
+        self.labels[action].config(text=_T("Нажмите клавиши… (Esc — отмена)"))
         if self.app.hotkeys is not None:
             self.app.hotkeys.unregister_all()          # pressing a current hotkey must not start it now
         self.win.bind("<KeyPress>", self._press)
@@ -909,7 +915,7 @@ class HotkeyEditor:
             return "break"
         combo = combo_from_keys(self.mods, vk)
         if combo is None:
-            self.message.config(text="Эту клавишу назначить нельзя — выберите другую")
+            self.message.config(text=_T("Эту клавишу назначить нельзя — выберите другую"))
             return "break"
         problem = hotkey_problem(combo) or hotkey_conflict({**self.values, self.capturing: combo})
         if problem:
@@ -952,7 +958,7 @@ class SettingsWindow:
         self.root = root
         s = app.controller.settings
         w = self.win = tk.Toplevel(root)
-        w.title("Voice Translate — настройки")
+        w.title(_T("Voice Translate — настройки"))
         w.resizable(False, False)
         w.protocol("WM_DELETE_WINDOW", self.close)
         # two tabs: everything else / keys (all in one page the window was taller than many screens)
@@ -962,8 +968,8 @@ class SettingsWindow:
         f.columnconfigure(1, weight=1)
         keys_tab = ttk.Frame(tabs, padding=14)
         keys_tab.columnconfigure(1, weight=1)
-        tabs.add(f, text="Основные")
-        tabs.add(keys_tab, text="Клавиши")
+        tabs.add(f, text=_T("Основные"))
+        tabs.add(keys_tab, text=_T("Клавиши"))
         self._row = 0
 
         lang_names = [f"{name} ({code})" for code, name in LANGUAGES.items()]
@@ -988,17 +994,22 @@ class SettingsWindow:
                 row=self._row, column=0, columnspan=2, sticky="w", pady=(10, 2))
             self._row += 1
 
-        section("Языки")
+        section(_T("Языки"))
         self.src_var, src = combo(lang_names, self._lang_label(s.source_lang))
-        row("С какого языка", src)
+        row(_T("С какого языка"), src)
         self.dst_var, dst = combo(lang_names, self._lang_label(s.target_lang))
-        row("На какой язык", dst)
+        row(_T("На какой язык"), dst)
+        self._ui_same = _T("Как язык речи («С какого языка»)")
+        ui_names = [self._ui_same] + [f"{name} ({code})" for code, name in i18n.NATIVE_NAMES.items()]
+        ui_now = self._ui_same if not s.ui_lang else f"{i18n.NATIVE_NAMES.get(s.ui_lang, s.ui_lang)} ({s.ui_lang})"
+        self.ui_var, ui = combo(ui_names, ui_now)
+        row(_T("Язык программы"), ui, _T("После смены языка программа перезапустится"))
 
-        section("Распознавание речи")
+        section(_T("Распознавание речи"))
         self.engine_var, self.engine_cb = combo(list(STT_ENGINES.values()), STT_ENGINES.get(s.stt_engine, ""))
-        row("Способ распознавания", self.engine_cb)
+        row(_T("Способ распознавания"), self.engine_cb)
         self.model_var, self.model_cb = combo(list(WHISPER_MODELS.values()), WHISPER_MODELS.get(s.whisper_model, ""))
-        row("Модель Whisper", self.model_cb, "Скачивается один раз при выборе распознавания на компьютере")
+        row(_T("Модель Whisper"), self.model_cb, _T("Скачивается один раз при выборе распознавания на компьютере"))
         self.progress = ttk.Label(f, text="", wraplength=380)
         self.progress.grid(row=self._row, column=0, columnspan=2, sticky="w")
         self._row += 1
@@ -1007,80 +1018,80 @@ class SettingsWindow:
         self._prev_engine = s.stt_engine
         self._prev_model = s.whisper_model
 
-        section("Перевод")
+        section(_T("Перевод"))
         self.tr_var, tr = combo(list(TRANSLATORS.values()), TRANSLATORS.get(s.translator, ""))
-        row("Переводчик", tr)
+        row(_T("Переводчик"), tr)
         self.key_var = tk.StringVar(value=s.yandex_api_key)
         self.key_entry = ttk.Entry(f, textvariable=self.key_var, show="•", width=46)
-        row("API-ключ Yandex Cloud", self.key_entry, "Хранится зашифрованным средствами Windows")
+        row(_T("API-ключ Yandex Cloud"), self.key_entry, _T("Хранится зашифрованным средствами Windows"))
         self.show_key = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="Показать ключ", variable=self.show_key,
+        ttk.Checkbutton(f, text=_T("Показать ключ"), variable=self.show_key,
                         command=lambda: self.key_entry.config(show="" if self.show_key.get() else "•")
                         ).grid(row=self._row, column=1, sticky="w")
         self._row += 1
         self.folder_var = tk.StringVar(value=s.yandex_folder_id)
-        row("Идентификатор каталога (необязательно)", ttk.Entry(f, textvariable=self.folder_var, width=46))
+        row(_T("Идентификатор каталога (необязательно)"), ttk.Entry(f, textvariable=self.folder_var, width=46))
 
-        section("Вставка")
+        section(_T("Вставка"))
         self.target_var = tk.StringVar(value=s.insert_target)
         tf = ttk.Frame(f)
-        ttk.Radiobutton(tf, text="В Claude Desktop", value="claude", variable=self.target_var).pack(side="left")
-        ttk.Radiobutton(tf, text="В активное окно", value="active", variable=self.target_var).pack(
+        ttk.Radiobutton(tf, text=_T("В Claude Desktop"), value="claude", variable=self.target_var).pack(side="left")
+        ttk.Radiobutton(tf, text=_T("В активное окно"), value="active", variable=self.target_var).pack(
             side="left", padx=12)
-        row("Куда вставлять", tf)
+        row(_T("Куда вставлять"), tf)
 
-        ttk.Label(keys_tab, text="«Изменить» — и нажмите нужные клавиши: сочетание (например, Ctrl+Shift+F9) "
-                  "или одну клавишу (F8). Esc — отмена. «Убрать» — действие без клавиши.",
+        ttk.Label(keys_tab, text=_T("«Изменить» — и нажмите нужные клавиши: сочетание (например, Ctrl+Shift+F9) "
+                  "или одну клавишу (F8). Esc — отмена. «Убрать» — действие без клавиши."),
                   foreground=MUTED, wraplength=560).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.keys = HotkeyEditor(keys_tab, w, app, 1)
 
-        section("Запуск")
+        section(_T("Запуск"))
         self.max_var = tk.StringVar(value=str(s.max_record_seconds))
-        row("Остановить запись через, секунд", ttk.Spinbox(f, from_=5, to=3600, textvariable=self.max_var, width=10))
+        row(_T("Остановить запись через, секунд"), ttk.Spinbox(f, from_=5, to=3600, textvariable=self.max_var, width=10))
         try:
             auto_on = autostart.is_autostart_enabled()
         except Exception:
             auto_on = s.autostart
         self.auto_var = tk.BooleanVar(value=auto_on)
         self._auto_initial = auto_on
-        ttk.Checkbutton(f, text="Запускать вместе с Windows", variable=self.auto_var).grid(
+        ttk.Checkbutton(f, text=_T("Запускать вместе с Windows"), variable=self.auto_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self._row += 1
         self.float_var = tk.BooleanVar(value=s.float_button)
-        ttk.Checkbutton(f, text="Строка ввода с микрофоном поверх всех окон", variable=self.float_var).grid(
+        ttk.Checkbutton(f, text=_T("Строка ввода с микрофоном поверх всех окон"), variable=self.float_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         self._row += 1
         self.update_var = tk.BooleanVar(value=s.update_check)
         upd = ttk.Frame(f)
         upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
-        ttk.Checkbutton(upd, text="Проверять обновления (GitHub): при запуске и 5 раз в сутки",
+        ttk.Checkbutton(upd, text=_T("Проверять обновления (GitHub): при запуске и 5 раз в сутки"),
                         variable=self.update_var).pack(
             side="left")
-        self.update_btn = ttk.Button(upd, text="Проверить сейчас", command=self._check_now)
+        self.update_btn = ttk.Button(upd, text=_T("Проверить сейчас"), command=self._check_now)
         self.update_btn.pack(side="left", padx=(10, 0))
         self._row += 1
         self.update_note = ttk.Label(f, text="", foreground=MUTED, wraplength=520)
         self.update_note.grid(row=self._row, column=0, columnspan=2, sticky="w")
         self._row += 1
 
-        section("Перевод ответов Claude (без расхода лимита Claude)")
+        section(_T("Перевод ответов Claude (без расхода лимита Claude)"))
         self.count_var, count_cb = combo(list(REPLY_COUNTS.values()),
                                          REPLY_COUNTS.get(s.reply_count, REPLY_COUNTS[0]))
-        row("Кнопка 💬 переводит", count_cb, "Сколько последних ответов Claude переводить за одно нажатие")
+        row(_T("Кнопка 💬 переводит"), count_cb, _T("Сколько последних ответов Claude переводить за одно нажатие"))
         self.reply_auto_var = tk.BooleanVar(value=s.reply_auto)
-        ttk.Checkbutton(f, text="Переводить каждый ответ Claude автоматически", variable=self.reply_auto_var).grid(
+        ttk.Checkbutton(f, text=_T("Переводить каждый ответ Claude автоматически"), variable=self.reply_auto_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         self._row += 1
         self.reply_speak_var = tk.BooleanVar(value=s.reply_speak_auto)
-        ttk.Checkbutton(f, text="Сразу читать перевод вслух", variable=self.reply_speak_var).grid(
+        ttk.Checkbutton(f, text=_T("Сразу читать перевод вслух"), variable=self.reply_speak_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         self._row += 1
         voice_key = "windows:female" if s.tts_engine == "windows" else f"neural:{s.tts_voice}"
         self.voice_var, voice_cb = combo(list(VOICES.values()), VOICES.get(voice_key, VOICES["neural:female"]))
-        row("Голос для чтения вслух", voice_cb,
-            "Текст уходит в Microsoft; если он не отвечает — читает голос Google")
+        row(_T("Голос для чтения вслух"), voice_cb,
+            _T("Текст уходит в Microsoft; если он не отвечает — читает голос Google"))
         self.rate_var, rate_cb = combo(list(RATES.values()), RATES.get(s.tts_rate, RATES[0]))
-        row("Скорость чтения", rate_cb)
+        row(_T("Скорость чтения"), rate_cb)
 
         btns = ttk.Frame(w, padding=(14, 10, 14, 14))
         btns.pack(fill="x")
@@ -1089,8 +1100,8 @@ class SettingsWindow:
                          font=("Segoe UI", 9, "underline"))
         link.pack(side="left", padx=(6, 0))
         link.bind("<ButtonRelease-1>", lambda e: donate.open_page())
-        ttk.Button(btns, text="Отмена", command=self.close).pack(side="right")
-        self.save_btn = ttk.Button(btns, text="Сохранить", command=self.save)
+        ttk.Button(btns, text=_T("Отмена"), command=self.close).pack(side="right")
+        self.save_btn = ttk.Button(btns, text=_T("Сохранить"), command=self.save)
         self.save_btn.pack(side="right", padx=6)
         self._busy = False
         self._report_engine_state()
@@ -1125,9 +1136,9 @@ class SettingsWindow:
         if self._engine() == "whisper":
             from . import whisper_setup
             if whisper_setup.is_installed() and whisper_setup.model_ready(self._model(), MODELS_DIR):
-                self._set_progress("Распознавание на компьютере готово, интернет для него не нужен", OK)
+                self._set_progress(_T("Распознавание на компьютере готово, интернет для него не нужен"), OK)
                 return
-            self._set_progress("Распознавание на компьютере ещё не установлено", ERR)
+            self._set_progress(_T("Распознавание на компьютере ещё не установлено"), ERR)
         else:
             self._set_progress("")
 
@@ -1146,7 +1157,7 @@ class SettingsWindow:
         self.save_btn.state(["disabled"])
         self.engine_cb.state(["disabled"])
         self.model_cb.state(["disabled"])
-        self._set_progress("Готовлю распознавание на компьютере…")
+        self._set_progress(_T("Готовлю распознавание на компьютере…"))
         post = self.app.post
 
         def job():
@@ -1157,7 +1168,7 @@ class SettingsWindow:
                 post(self._whisper_done, str(e), model)
             except Exception:
                 log.exception("whisper setup failed")
-                post(self._whisper_done, "Не удалось подготовить распознавание на компьютере", model)
+                post(self._whisper_done, _T("Не удалось подготовить распознавание на компьютере"), model)
 
         threading.Thread(target=job, daemon=True, name="vt-whisper").start()
 
@@ -1174,7 +1185,7 @@ class SettingsWindow:
             self._set_progress(error, ERR)
         else:
             self._prev_engine, self._prev_model = "whisper", model
-            self._set_progress("Распознавание на компьютере готово, интернет для него не нужен", OK)
+            self._set_progress(_T("Распознавание на компьютере готово, интернет для него не нужен"), OK)
 
     def collect(self) -> Settings:
         try:
@@ -1182,12 +1193,13 @@ class SettingsWindow:
             if not 5 <= max_s <= 3600:
                 raise ValueError
         except ValueError:
-            raise VTError("Время остановки записи — целое число секунд от 5 до 3600") from None
+            raise VTError(_T("Время остановки записи — целое число секунд от 5 до 3600")) from None
         cur = self.app.controller.settings
         voice = self._key_of(VOICES, self.voice_var.get(), "neural:female")
         return replace(
             cur,
             source_lang=self._code_of(self.src_var.get()),
+            ui_lang="" if self.ui_var.get() == self._ui_same else self._code_of(self.ui_var.get()),
             target_lang=self._code_of(self.dst_var.get()),
             stt_engine=self._engine(),
             whisper_model=self._model(),
@@ -1222,13 +1234,16 @@ class SettingsWindow:
             messagebox.showerror(APP_TITLE, str(e), parent=self.win)
             return
         self.close()
+        if i18n.ui_language(new.ui_lang, new.source_lang) != i18n.language():
+            self.app.restart()                  # every window takes its texts at start
+            return
         self.app.sync_button()
         self.app.replies.sync_auto()
-        self.app.status.show_message("info", "Настройки сохранены")
+        self.app.status.show_message("info", _T("Настройки сохранены"))
 
     def _check_now(self) -> None:
         self.update_btn.state(["disabled"])
-        self.update_note.config(text="Проверяю…", foreground=MUTED)
+        self.update_note.config(text=_T("Проверяю…"), foreground=MUTED)
 
         def report(text: str, ok: bool) -> None:
             if not self.win.winfo_exists():
@@ -1344,7 +1359,7 @@ class App:
         def run():
             w = self.reply_window()
             if not w.markdown:
-                self.status.show_message("info", "Читать пока нечего: сначала переведите ответ Claude")
+                self.status.show_message("info", _T("Читать пока нечего: сначала переведите ответ Claude"))
                 return
             w.show()
             w.toggle_speak()
@@ -1357,7 +1372,7 @@ class App:
             self.sync_button()
             if not on:
                 key = pretty_hotkey(self.controller.settings.hotkey_bar)
-                self.status.show_message("info", f"Строка скрыта. Вернуть — {key}")
+                self.status.show_message("info", _T("Строка скрыта. Вернуть — {key}", key=key))
         self.post(run)
 
     # --- back-translation of Claude replies ---
@@ -1463,7 +1478,7 @@ class App:
         self._save_quietly(replace(self.controller.settings, float_button=on))
         self.sync_button()
         if not on:
-            self.status.show_message("info", "Строка скрыта. Чтобы вернуть её: значок программы у часов → «Показать строку ввода»")
+            self.status.show_message("info", _T("Строка скрыта. Чтобы вернуть её: значок программы у часов → «Показать строку ввода»"))
 
     def sync_button(self) -> None:
         lang = self.controller.settings.source_lang
@@ -1498,18 +1513,18 @@ class App:
         import pystray
         item = pystray.MenuItem
         menu = pystray.Menu(
-            item(lambda i: "Остановить запись" if self.controller.state == "recording" else "Записать",
+            item(lambda i: _T("Остановить запись") if self.controller.state == "recording" else _T("Записать"),
                  lambda icon, i: self.controller.toggle_record(), default=True),
-            item("Ввести текст", lambda icon, i: self.post(self.text_window.show)),
-            item("Перевести последний ответ Claude", lambda icon, i: self.replies.translate_last_reply()),
-            item("Перевести скопированный текст", lambda icon, i: self.replies.translate_clipboard()),
-            item("Настройки", lambda icon, i: self.post(self.open_settings)),
-            item(lambda i: "Скрыть строку ввода" if self.controller.settings.float_button
-                 else "Показать строку ввода",
+            item(_T("Ввести текст"), lambda icon, i: self.post(self.text_window.show)),
+            item(_T("Перевести последний ответ Claude"), lambda icon, i: self.replies.translate_last_reply()),
+            item(_T("Перевести скопированный текст"), lambda icon, i: self.replies.translate_clipboard()),
+            item(_T("Настройки"), lambda icon, i: self.post(self.open_settings)),
+            item(lambda i: _T("Скрыть строку ввода") if self.controller.settings.float_button
+                 else _T("Показать строку ввода"),
                  lambda icon, i: self.post(self.set_button_visible, not self.controller.settings.float_button)),
             item(donate.LINK_TEXT, lambda icon, i: donate.open_page()),
             pystray.Menu.SEPARATOR,
-            item("Выход", lambda icon, i: self.post(self.quit)),
+            item(_T("Выход"), lambda icon, i: self.post(self.quit)),
         )
         self._images["idle"] = make_icon_image("idle")
         return pystray.Icon("VoiceTranslate", self._images["idle"], STATE_TITLES["idle"], menu)
@@ -1525,7 +1540,7 @@ class App:
                 self.controller.settings = replace(s, **{f: getattr(defaults, f) for f, _l in ACTIONS.values()})
             except VTError:
                 pass
-            self.status.show_message("error", f"{e}. Действуют клавиши по умолчанию.")
+            self.status.show_message("error", _T("{e}. Действуют клавиши по умолчанию.", e=e))
 
     def start(self) -> None:
         self.tray = self._build_tray()
@@ -1535,8 +1550,8 @@ class App:
         self.replies.sync_auto()
         self.root.after(40, self._pump)
         s = self.controller.settings
-        self.status.show_welcome("Voice Translate запущен", welcome_lines(s),
-                                 "Окно закроется само через 20 секунд. Наведите мышь — подождёт, щёлкните — закроется")
+        self.status.show_welcome(_T("Voice Translate запущен"), welcome_lines(s),
+                                 _T("Окно закроется само через 20 секунд. Наведите мышь — подождёт, щёлкните — закроется"))
         from . import updater
         if autostart.is_frozen():                         # from the source code there is nothing to update
             self.root.after(updater.CHECK_DELAY_MS, self._auto_update_check)
@@ -1608,7 +1623,7 @@ class App:
                 return
             if upd is None:
                 if report:
-                    self.post(report, f"У вас последняя версия ({__version__})", True)
+                    self.post(report, _T("У вас последняя версия ({version})", version=__version__), True)
                 return
             if not report and upd.version == self.controller.settings.update_skip:
                 log.info("update %s skipped by the user", upd.version)
@@ -1617,7 +1632,7 @@ class App:
             self._update = upd
             self.post(lambda: self.update_window().offer(upd.version, __version__))   # Tk: main thread only
             if report:
-                self.post(report, f"Доступна версия {upd.version}", True)
+                self.post(report, _T("Доступна версия {version}", version=upd.version), True)
         _start_daemon(work)
 
     def update_window(self) -> "UpdateWindow":
@@ -1671,6 +1686,13 @@ class App:
         self.root.after(donate.CHECK_DELAY_MS, self._donate_tick)    # not in selftest: it saves settings
         self.root.mainloop()
 
+    def restart(self) -> None:
+        """Close and start again (main() starts the new copy once this one has let go of its single-instance
+        lock): the interface language is chosen at start."""
+        log.info("restarting for the interface language")
+        self.restart_requested = True
+        self.quit()
+
     def quit(self) -> None:
         try:
             self.hotkeys.unregister_all()
@@ -1705,18 +1727,18 @@ class App:
     def selftest(self, seconds: float = 2.0) -> int:
         """Bring up tray and all windows, close after `seconds`. Returns the process exit code."""
         def show_all():
-            self.status.show_message("info", "Самопроверка…")
+            self.status.show_message("info", _T("Самопроверка…"))
             self.text_window.show()
             self.open_settings()
-            self.status.show_result("Привет", "Hello", "самопроверка", None)
+            self.status.show_result(_T("Привет"), "Hello", _T("самопроверка"), None)
             self.show_donate_reminder()
             self.button.show()
-            self.button.append_text("Привет, это самопроверка строки ввода")
+            self.button.append_text(_T("Привет, это самопроверка строки ввода"))
             self.button.set_state("recording")
             self.root.after(600, lambda: self.button.set_state("busy"))
             self.root.after(1200, lambda: self.button.set_state("idle"))
             self.reply_window().show_translation(
-                "## Самопроверка\nПеревод ответа с `кодом`:\n```\nprint('hi')\n```", "Переводчик: самопроверка")
+                _T("## Самопроверка\nПеревод ответа с `кодом`:\n```\nprint('hi')\n```"), _T("Переводчик: самопроверка"))
 
         self.start()
         self.root.after(300, show_all)
@@ -1749,6 +1771,18 @@ def _single_instance() -> bool:
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     App._mutex = kernel32.CreateMutexW(None, False, "Local\\VoiceTranslateSingleInstance")
     return ctypes.get_last_error() != 183   # ERROR_ALREADY_EXISTS
+
+
+def _start_again() -> None:
+    """Start a new copy of the program after this one lets go of its single-instance lock."""
+    import ctypes
+    import subprocess
+    if getattr(App, "_mutex", None):
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(App._mutex))
+        App._mutex = None
+    target, args, cwd = autostart.launch_command()
+    subprocess.Popen([str(target)] + args.split(), cwd=str(cwd), close_fds=True,
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
 def _enable_dpi_awareness() -> None:
@@ -1817,7 +1851,7 @@ def main(argv: list[str] | None = None) -> int:
         s = load_settings()
         path = os.path.join(tempfile.gettempdir(), "vt-check-voice.mp3")
         try:
-            speech.synthesize("Проверка голоса.", speech.neural_voice(s.source_lang, s.tts_voice)
+            speech.synthesize(_T("Проверка голоса."), speech.neural_voice(s.source_lang, s.tts_voice)
                               or speech.neural_voice("ru"), 0, path)
             size = os.path.getsize(path)
             log.info("check-voice: %d bytes of audio", size)
@@ -1846,8 +1880,8 @@ def main(argv: list[str] | None = None) -> int:
             log.exception("offline engine does not load")
             return 1
     parser = argparse.ArgumentParser(prog="voicetranslate", description="Voice Translate")
-    parser.add_argument("--selftest", action="store_true", help="показать значок и окна и закрыться через 2 с")
-    parser.add_argument("--create-desktop-shortcut", action="store_true", help="создать ярлык на рабочем столе")
+    parser.add_argument("--selftest", action="store_true", help=_T("показать значок и окна и закрыться через 2 с"))
+    parser.add_argument("--create-desktop-shortcut", action="store_true", help=_T("создать ярлык на рабочем столе"))
     args = parser.parse_args(argv)
     _setup_logging()
 
@@ -1862,9 +1896,14 @@ def main(argv: list[str] | None = None) -> int:
 
     _enable_dpi_awareness()
     if not args.selftest and not _single_instance():
-        _message_box("Voice Translate уже запущен — его значок у часов.")
+        _message_box(_T("Voice Translate уже запущен — его значок у часов."))
         return 0
     settings = load_settings()
+    if not args.selftest:
+        try:      # the language chosen in the installer
+            settings = i18n.take_pending_language(settings, save_settings)
+        except Exception:
+            log.exception("installer's language not applied")
     if autostart.is_frozen() and not args.selftest:
         from . import __version__
         from .config import after_install
@@ -1889,6 +1928,8 @@ def main(argv: list[str] | None = None) -> int:
             print("selftest ok" if code == 0 else f"selftest failed: {app.errors}")
             return code
         app.run()
+        if getattr(app, "restart_requested", False):
+            _start_again()
     except Exception:
         log.exception("fatal error")
         _message_box(MSG_UNEXPECTED)

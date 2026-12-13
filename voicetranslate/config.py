@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import base64
 import ctypes
 import json
@@ -17,21 +19,21 @@ CONFIG_PATH: Path = APP_DIR / "config.json"
 
 # code -> Russian display name. Add a language with one line.
 LANGUAGES: dict[str, str] = {
-    "ru": "Русский",
-    "en": "Английский",
-    "uk": "Украинский",
-    "de": "Немецкий",
-    "fr": "Французский",
-    "es": "Испанский",
-    "it": "Итальянский",
-    "pt": "Португальский",
-    "pl": "Польский",
-    "tr": "Турецкий",
-    "zh": "Китайский",
-    "ja": "Японский",
-    "ko": "Корейский",
-    "kk": "Казахский",
-    "be": "Белорусский",
+    "ru": _T("Русский"),
+    "en": _T("Английский"),
+    "uk": _T("Украинский"),
+    "de": _T("Немецкий"),
+    "fr": _T("Французский"),
+    "es": _T("Испанский"),
+    "it": _T("Итальянский"),
+    "pt": _T("Португальский"),
+    "pl": _T("Польский"),
+    "tr": _T("Турецкий"),
+    "zh": _T("Китайский"),
+    "ja": _T("Японский"),
+    "ko": _T("Корейский"),
+    "kk": _T("Казахский"),
+    "be": _T("Белорусский"),
 }
 
 _KEY_FIELD = "yandex_api_key"
@@ -41,6 +43,7 @@ _KEY_ENC_FIELD = "yandex_api_key_enc"
 @dataclass
 class Settings:
     source_lang: str = "ru"
+    ui_lang: str = ""                 # language of the program's own texts; "" — the same as source_lang
     target_lang: str = "en"
     stt_engine: str = "google"        # "yandex" | "whisper" | "google"
     whisper_model: str = "small"      # "base" | "small" | "medium"

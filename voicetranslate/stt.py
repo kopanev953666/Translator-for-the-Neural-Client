@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import threading
 from pathlib import Path
 from typing import Protocol
@@ -16,9 +18,9 @@ SAMPLE_RATE = 16000  # PCM16 mono little-endian
 YANDEX_STT_URL = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
 TIMEOUT = 30
 
-MSG_EMPTY = "Речь не распознана"
-MSG_NETWORK = "Нет связи с сервисом распознавания"
-MSG_WHISPER_NOT_READY = "Распознавание на компьютере не установлено — выберите его в Настройках"
+MSG_EMPTY = _T("Речь не распознана")
+MSG_NETWORK = _T("Нет связи с сервисом распознавания")
+MSG_WHISPER_NOT_READY = _T("Распознавание на компьютере не установлено — выберите его в Настройках")
 
 # SpeechKit v1 languages; anything else -> "auto"
 _YANDEX_LANGS = {
@@ -73,15 +75,15 @@ class YandexRecognizer:
         except (requests.ConnectionError, requests.Timeout):
             raise NetworkError(MSG_NETWORK) from None
         except requests.RequestException:
-            raise RecognitionError("Ошибка запроса к Yandex SpeechKit") from None
+            raise RecognitionError(_T("Ошибка запроса к Yandex SpeechKit")) from None
         if resp.status_code in (401, 403):
             raise AuthError(MSG_BAD_KEY)
         if resp.status_code != 200:
-            raise RecognitionError(f"Yandex SpeechKit вернул ошибку (код {resp.status_code})")
+            raise RecognitionError(_T("Yandex SpeechKit вернул ошибку (код {status_code})", status_code=resp.status_code))
         try:
             result = resp.json().get("result", "")
         except (ValueError, AttributeError):
-            raise RecognitionError("Yandex SpeechKit вернул непонятный ответ") from None
+            raise RecognitionError(_T("Yandex SpeechKit вернул непонятный ответ")) from None
         return result.strip() if isinstance(result, str) else ""
 
     def recognize(self, pcm: bytes, lang: str) -> str:
@@ -95,13 +97,13 @@ class YandexRecognizer:
 
 
 class GoogleRecognizer:
-    name = "Google (бесплатный)"
+    name = _T("Google (бесплатный)")
 
     def recognize(self, pcm: bytes, lang: str) -> str:
         try:
             import speech_recognition as sr
         except ImportError:
-            raise RecognitionError("Не установлен модуль SpeechRecognition — переустановите программу") from None
+            raise RecognitionError(_T("Не установлен модуль SpeechRecognition — переустановите программу")) from None
         audio = sr.AudioData(pcm, SAMPLE_RATE, 2)
         recognizer = sr.Recognizer()
         recognizer.operation_timeout = TIMEOUT
@@ -123,7 +125,7 @@ _whisper_lock = threading.Lock()
 
 
 class WhisperRecognizer:
-    name = "Whisper (на компьютере)"
+    name = _T("Whisper (на компьютере)")
 
     def __init__(self, model_size: str, models_dir: Path):
         self.model_size = model_size
@@ -143,7 +145,7 @@ class WhisperRecognizer:
                 except ImportError:
                     raise RecognitionError(MSG_WHISPER_NOT_READY) from None
                 except Exception:
-                    raise RecognitionError("Не удалось загрузить модель Whisper — скачайте её заново в Настройках") from None
+                    raise RecognitionError(_T("Не удалось загрузить модель Whisper — скачайте её заново в Настройках")) from None
                 _whisper_models[key] = model
         return model
 
@@ -156,7 +158,7 @@ class WhisperRecognizer:
             segments, _info = model.transcribe(audio, language=lang or None)
             text = " ".join(s.text.strip() for s in segments if s.text and s.text.strip())
         except Exception:
-            raise RecognitionError("Ошибка распознавания на компьютере") from None
+            raise RecognitionError(_T("Ошибка распознавания на компьютере")) from None
         if not text:
             raise EmptySpeechError(MSG_EMPTY)
         return text

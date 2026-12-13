@@ -14,6 +14,8 @@ foreground window that is not ours and pastes there.
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import os
 from typing import Callable
@@ -44,15 +46,15 @@ TEXT_FG = "#ececec"
 HINT_FG = "#8e8e8e"
 TIP_DELAY_MS = 450
 
-PLACEHOLDER = "Напишите или скажите по-русски…"
+PLACEHOLDER = _T("Напишите или скажите на своём языке…")
 
 TIPS = {
-    "send": "Перевести и вставить в Claude (Enter)",
-    "mic": "Сказать голосом",
-    "mic_recording": "Остановить запись",
-    "mic_busy": "Распознаю речь…",
-    "reply": "Перевести последний ответ Claude",
-    "grip": "Перетащить строку",
+    "send": _T("Перевести и вставить в Claude (Enter)"),
+    "mic": _T("Сказать голосом"),
+    "mic_recording": _T("Остановить запись"),
+    "mic_busy": _T("Распознаю речь…"),
+    "reply": _T("Перевести последний ответ Claude"),
+    "grip": _T("Перетащить строку"),
 }
 
 
@@ -190,10 +192,10 @@ class InputBar:
         t.bind("<Control-KeyPress>", self._ctrl_key)
         t.bind("<Button-3>", self._context_menu)
         self.menu = tk.Menu(self.win, tearoff=0)
-        for label, action in (("Вырезать", "<<Cut>>"), ("Копировать", "<<Copy>>"), ("Вставить", "<<Paste>>")):
+        for label, action in ((_T("Вырезать"), "<<Cut>>"), (_T("Копировать"), "<<Copy>>"), (_T("Вставить"), "<<Paste>>")):
             self.menu.add_command(label=label, command=lambda a=action: self._edit(a))
         self.menu.add_separator()
-        self.menu.add_command(label="Выделить всё", command=self._select_all)
+        self.menu.add_command(label=_T("Выделить всё"), command=self._select_all)
 
         x, y = position
         w.geometry(f"{self.w}x{self.h}+{x}+{y}")
@@ -307,7 +309,7 @@ class InputBar:
         self._tip.hide()
         current = self.get_reply_count() if self.get_reply_count else 0
         menu = tk.Menu(self.win, tearoff=0)
-        menu.add_command(label="Сколько ответов переводить:", state="disabled")
+        menu.add_command(label=_T("Сколько ответов переводить:"), state="disabled")
         self._count_var = tk.IntVar(master=self.win, value=current)
         for n, label in self.reply_counts.items():
             menu.add_radiobutton(label=label, value=n, variable=self._count_var,
@@ -537,7 +539,7 @@ class InputBar:
                 label = self.reply_counts.get(self.get_reply_count(), "")
                 if label:
                     text += f": {label.lower()}"
-                text += "\nПравый щелчок — сколько ответов переводить"
+                text += _T("\nПравый щелчок — сколько ответов переводить")
             return text
         return TIPS.get(self._tip_key(name), "")
 

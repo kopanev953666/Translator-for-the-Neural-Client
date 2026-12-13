@@ -7,6 +7,8 @@ In the installed VoiceTranslate.exe there is no Python on disk: the exe runs its
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import importlib
 import importlib.util
 import subprocess
@@ -58,7 +60,7 @@ def _console_python() -> str:
 
 
 def install(progress: Callable[[str], None]) -> None:
-    progress("Устанавливаю распознавание на компьютере (faster-whisper)…")
+    progress(_T("Устанавливаю распознавание на компьютере (faster-whisper)…"))
     if is_frozen():
         target = libs_dir()
         target.mkdir(parents=True, exist_ok=True)
@@ -70,15 +72,15 @@ def install(progress: Callable[[str], None]) -> None:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=INSTALL_TIMEOUT,
                               creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
     except subprocess.TimeoutExpired:
-        raise VTError("Установка распознавания на компьютере не уложилась в 15 минут — проверьте интернет "
-                      "и попробуйте снова") from None
+        raise VTError(_T("Установка распознавания на компьютере не уложилась в 15 минут — проверьте интернет "
+                      "и попробуйте снова")) from None
     except OSError:
-        raise VTError("Не удалось запустить установку распознавания на компьютере") from None
+        raise VTError(_T("Не удалось запустить установку распознавания на компьютере")) from None
     if proc.returncode != 0:
-        raise VTError("Не удалось установить распознавание на компьютере — проверьте интернет и попробуйте снова")
+        raise VTError(_T("Не удалось установить распознавание на компьютере — проверьте интернет и попробуйте снова"))
     importlib.invalidate_caches()
     add_libs_to_path()
-    progress("Распознавание на компьютере установлено")
+    progress(_T("Распознавание на компьютере установлено"))
 
 
 def model_dir(model_size: str, models_dir: Path) -> Path:
@@ -121,18 +123,18 @@ def _watch_size(path: Path, model_size: str, progress: Callable[[str], None],
         last = mb
         if approx:
             pct = min(99, mb * 100 // approx)
-            progress(f"Скачиваю модель Whisper «{model_size}»: {mb} МБ из ~{approx} МБ ({pct}%)")
+            progress(_T("Скачиваю модель Whisper «{model_size}»: {mb} МБ из ~{approx} МБ ({pct}%)", model_size=model_size, mb=mb, approx=approx, pct=pct))
         else:
-            progress(f"Скачиваю модель Whisper «{model_size}»: {mb} МБ")
+            progress(_T("Скачиваю модель Whisper «{model_size}»: {mb} МБ", model_size=model_size, mb=mb))
 
 
 def download_model(model_size: str, models_dir: Path, progress: Callable[[str], None],
                    poll_interval: float = 1.5) -> None:
-    progress(f"Скачиваю модель Whisper «{model_size}» — это может занять несколько минут…")
+    progress(_T("Скачиваю модель Whisper «{model_size}» — это может занять несколько минут…", model_size=model_size))
     try:
         from huggingface_hub import snapshot_download
     except ImportError:
-        raise VTError("Распознавание на компьютере не установлено — выберите его в Настройках") from None
+        raise VTError(_T("Распознавание на компьютере не установлено — выберите его в Настройках")) from None
     target = model_dir(model_size, models_dir)
     target.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
@@ -142,13 +144,13 @@ def download_model(model_size: str, models_dir: Path, progress: Callable[[str], 
     try:
         snapshot_download(f"Systran/faster-whisper-{model_size}", local_dir=str(target))
     except Exception:
-        raise VTError("Не удалось скачать модель Whisper — проверьте интернет и попробуйте снова") from None
+        raise VTError(_T("Не удалось скачать модель Whisper — проверьте интернет и попробуйте снова")) from None
     finally:
         stop.set()
         watcher.join(timeout=5)
     if not model_ready(model_size, models_dir):
-        raise VTError("Модель Whisper скачалась не полностью — попробуйте снова")
-    progress(f"Модель Whisper «{model_size}» готова")
+        raise VTError(_T("Модель Whisper скачалась не полностью — попробуйте снова"))
+    progress(_T("Модель Whisper «{model_size}» готова", model_size=model_size))
 
 
 def ensure_ready(model_size: str, models_dir: Path, progress: Callable[[str], None]) -> None:

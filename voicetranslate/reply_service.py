@@ -9,6 +9,8 @@ UI calls go through `post(fn, *args)` (Tk main thread); network and UI Automatio
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import threading
 import time
@@ -26,15 +28,15 @@ WATCH_INTERVAL = 1.5       # seconds between looks at the Claude window in auto 
 QUIET_POLLS = 2            # Claude must look idle this many times in a row before the turn counts as finished
 MAX_CHARS = 20000          # longer replies are cut (free translators would refuse anyway)
 
-MSG_PREVIOUS = "Claude ещё пишет новый ответ — это перевод предыдущего"
-MSG_PLAIN = ("последний ответ прочитан с экрана: у него ещё не было кнопки «Копировать» — без жирного и ссылок; нажмите RU ещё раз через пару секунд для полного вида")
-MSG_PLAIN_PREVIOUS = "ответ прочитан с экрана: у него в окне Claude нет кнопки «Копировать» — без жирного и ссылок"
-MSG_READING = "Читаю ответ Claude…"
-MSG_FEWER = "на экране нашлось ответов: {found} из {asked}"
+MSG_PREVIOUS = _T("Claude ещё пишет новый ответ — это перевод предыдущего")
+MSG_PLAIN = (_T("последний ответ прочитан с экрана: у него ещё не было кнопки «Копировать» — без жирного и ссылок; нажмите RU ещё раз через пару секунд для полного вида"))
+MSG_PLAIN_PREVIOUS = _T("ответ прочитан с экрана: у него в окне Claude нет кнопки «Копировать» — без жирного и ссылок")
+MSG_READING = _T("Читаю ответ Claude…")
+MSG_FEWER = _T("на экране нашлось ответов: {found} из {asked}")
 # titles over each reply when several are translated at once, from the newest back
-TITLES = ("Последний ответ", "Предпоследний ответ", "Третий ответ с конца", "Четвёртый ответ с конца",
-          "Пятый ответ с конца")
-TITLE_LAST_FINISHED = "Последний законченный ответ"
+TITLES = (_T("Последний ответ"), _T("Предпоследний ответ"), _T("Третий ответ с конца"), _T("Четвёртый ответ с конца"),
+          _T("Пятый ответ с конца"))
+TITLE_LAST_FINISHED = _T("Последний законченный ответ")
 
 
 def reply_count(s) -> int:
@@ -57,18 +59,18 @@ def titled(translations: list[str], previous: bool) -> str:
     return "\n\n".join(parts)
 
 
-MSG_PARTIAL = ("Claude ещё пишет — переведено то, что уже написано (без жирного и ссылок). "
-               "Нажмите RU ещё раз, чтобы дополнить")
-MSG_QUESTION = "Claude задаёт вопрос и ждёт ответа — переведены вопрос и варианты ответа"
+MSG_PARTIAL = (_T("Claude ещё пишет — переведено то, что уже написано (без жирного и ссылок). "
+               "Нажмите RU ещё раз, чтобы дополнить"))
+MSG_QUESTION = _T("Claude задаёт вопрос и ждёт ответа — переведены вопрос и варианты ответа")
 
 
 def split_blocks(markdown: str) -> list[str]:
     return [b for b in (markdown or "").split("\n\n") if b.strip()]
 
 
-MSG_TRANSLATING = "Перевожу…"
-MSG_EMPTY_CLIPBOARD = "В буфере обмена нет текста. Выделите текст, нажмите Ctrl+C, затем {hotkey}"
-MSG_BUSY = "Перевод уже идёт — подождите"
+MSG_TRANSLATING = _T("Перевожу…")
+MSG_EMPTY_CLIPBOARD = _T("В буфере обмена нет текста. Выделите текст, нажмите Ctrl+C, затем {hotkey}")
+MSG_BUSY = _T("Перевод уже идёт — подождите")
 
 
 class ReplyService:
@@ -103,7 +105,7 @@ class ReplyService:
                 job()
             except Exception:
                 log.exception("reply translation failed")
-                self._show_error("Не удалось перевести ответ — подробности в журнале программы")
+                self._show_error(_T("Не удалось перевести ответ — подробности в журнале программы"))
             finally:
                 self._busy.release()
         threading.Thread(target=run, name="reply-translate", daemon=True).start()
@@ -142,7 +144,7 @@ class ReplyService:
             self._partial_cache.clear()
         used = getattr(translator, "last_used", "") or getattr(translator, "name", "")
         note = MSG_QUESTION if getattr(part, "question", False) else MSG_PARTIAL
-        footer = " · ".join(x for x in (note, f"Переводчик: {used}" if used else "") if x)
+        footer = " · ".join(x for x in (note, _T("Переводчик: {used}", used=used) if used else "") if x)
         result = "\n\n".join(out)
         self.post(lambda: self.window().show_translation(result, footer))
         return True
@@ -195,9 +197,9 @@ class ReplyService:
             self._show_error(str(e))
             return
         used = getattr(translator, "last_used", "") or getattr(translator, "name", "")
-        footer = f"Переводчик: {used}" if used else ""
+        footer = _T("Переводчик: {used}", used=used) if used else ""
         if cut:
-            footer += f" · показаны первые {limit} символов" + (" каждого ответа" if len(texts) > 1 else "")
+            footer += _T(" · показаны первые {limit} символов", limit=limit) + (_T(" каждого ответа") if len(texts) > 1 else "")
         if note:
             footer = f"{note} · {footer}" if footer else note
         speak = bool(getattr(s, "reply_speak_auto", False))

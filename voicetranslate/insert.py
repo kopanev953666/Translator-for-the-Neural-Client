@@ -5,6 +5,8 @@ All WinAPI calls go through the `_api` object so tests can replace it.
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import ctypes
 import ntpath
 import threading
@@ -14,8 +16,8 @@ from typing import Callable
 
 from .errors import InsertError
 
-MSG_NO_CLAUDE = "Claude Desktop не найден — перевод в буфере обмена"
-MSG_CLIPBOARD_BUSY = "Буфер обмена занят другой программой — попробуйте ещё раз"
+MSG_NO_CLAUDE = _T("Claude Desktop не найден — перевод в буфере обмена")
+MSG_CLIPBOARD_BUSY = _T("Буфер обмена занят другой программой — попробуйте ещё раз")
 
 CLAUDE_EXE = "claude.exe"
 FOCUS_DELAY = 0.25        # after activation, before Ctrl+V
@@ -297,7 +299,7 @@ def insert_text(text: str, target: str = "claude", restore_clipboard: bool = Tru
             raise InsertError(MSG_NO_CLAUDE)
         _wait_modifiers_released(keyboard)
         if not focus_window(hwnd):
-            raise InsertError("Не удалось переключиться на Claude Desktop — перевод в буфере обмена")
+            raise InsertError(_T("Не удалось переключиться на Claude Desktop — перевод в буфере обмена"))
         _sleep(FOCUS_DELAY)
         try:
             _focus_prompt(hwnd)       # focus may sit in the file tree or terminal; never fails the paste

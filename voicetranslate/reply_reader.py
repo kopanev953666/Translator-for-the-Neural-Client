@@ -15,6 +15,8 @@ is put back afterwards, pictures and copied files included (clipboard_backup).
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import time
 from dataclasses import dataclass, field
@@ -44,12 +46,12 @@ OK, STREAMING, NO_REPLY, NO_CLAUDE, HIDDEN, CLIPBOARD_NOT_TEXT, FAILED = (
     "ok", "streaming", "no_reply", "no_claude", "hidden", "clipboard_not_text", "failed")
 
 MESSAGES = {
-    STREAMING: "Claude ещё отвечает — нажмите, когда ответ закончится",
-    NO_REPLY: "В открытой сессии Claude нет ответа для перевода",
-    NO_CLAUDE: "Claude Desktop не найден",
-    HIDDEN: "Окно Claude скрыто или свёрнуто — откройте его и нажмите снова",
-    CLIPBOARD_NOT_TEXT: "Буфер обмена занят другой программой или в нём слишком много данных — повторите",
-    FAILED: "Не удалось прочитать ответ Claude",
+    STREAMING: _T("Claude ещё отвечает — нажмите, когда ответ закончится"),
+    NO_REPLY: _T("В открытой сессии Claude нет ответа для перевода"),
+    NO_CLAUDE: _T("Claude Desktop не найден"),
+    HIDDEN: _T("Окно Claude скрыто или свёрнуто — откройте его и нажмите снова"),
+    CLIPBOARD_NOT_TEXT: _T("Буфер обмена занят другой программой или в нём слишком много данных — повторите"),
+    FAILED: _T("Не удалось прочитать ответ Claude"),
 }
 
 

@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import re
 from typing import Callable
 
@@ -183,7 +185,7 @@ def speakable(md: str) -> str:
     parts = []
     for kind, text in split_blocks(md):
         if kind == "code":
-            parts.append("(код пропущен)")
+            parts.append(_T("(код пропущен)"))
             continue
         for line in text.split("\n"):
             if not LETTER.search(line):

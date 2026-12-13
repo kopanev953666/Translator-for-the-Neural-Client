@@ -15,6 +15,8 @@ speak() never blocks and never raises: problems are reported through `notify(tex
 
 from __future__ import annotations
 
+from .i18n import _T
+
 import logging
 import os
 import queue
@@ -56,10 +58,10 @@ MS_PAUSE = 600           # after Microsoft did not answer, use the Google voice 
 GOOGLE_LIMIT = 190       # characters per Google Translate voice request (its limit is about 200)
 GOOGLE_TTS = "https://translate.google.com/translate_tts"
 
-MSG_OFFLINE = "Нет связи с голосовыми сервисами Microsoft и Google — читаю голосом Windows"
-MSG_GOOGLE = "Голос Microsoft не отвечает — читаю голосом Google"
-TITLE_MS_FAILED = "Голос Microsoft не сработал"
-TITLE_ONLINE_FAILED = "Онлайн-голоса не сработали"
+MSG_OFFLINE = _T("Нет связи с голосовыми сервисами Microsoft и Google — читаю голосом Windows")
+MSG_GOOGLE = _T("Голос Microsoft не отвечает — читаю голосом Google")
+TITLE_MS_FAILED = _T("Голос Microsoft не сработал")
+TITLE_ONLINE_FAILED = _T("Онлайн-голоса не сработали")
 
 
 def voice_failure_reason(e: BaseException) -> str:
@@ -68,22 +70,22 @@ def voice_failure_reason(e: BaseException) -> str:
     name = type(e).__name__
     text = str(e)
     if isinstance(e, TimeoutError) or "no audio" in text.lower() or name == "NoAudioReceived":
-        return f"сервис не прислал звук за {MS_FIRST_AUDIO} секунд"
+        return _T("сервис не прислал звук за {MS_FIRST_AUDIO} секунд", MS_FIRST_AUDIO=MS_FIRST_AUDIO)
     status = getattr(e, "status", None)
     if not isinstance(status, int):
         m = re.search(r"HTTP (\d{3})", text)
         status = int(m.group(1)) if m else None
     if isinstance(status, int):
         if status in (401, 403):
-            return f"сервис отклонил запрос (код {status}) — обычно так бывает, когда сервис меняет правила доступа"
+            return _T("сервис отклонил запрос (код {status}) — обычно так бывает, когда сервис меняет правила доступа", status=status)
         if status == 429:
-            return "сервис ограничил число запросов (код 429) — повторите позже"
-        return f"сервис ответил ошибкой (код {status})"
+            return _T("сервис ограничил число запросов (код 429) — повторите позже")
+        return _T("сервис ответил ошибкой (код {status})", status=status)
     if isinstance(e, (ConnectionError, OSError)) or name in (
             "ClientConnectorError", "ClientConnectionError", "ServerDisconnectedError", "WebSocketError",
             "ConnectionClosedBeforeAudio", "ClientOSError"):
-        return "нет связи с сервисом — проверьте интернет, VPN или прокси"
-    return f"непредвиденная ошибка ({name})"
+        return _T("нет связи с сервисом — проверьте интернет, VPN или прокси")
+    return _T("непредвиденная ошибка ({name})", name=name)
 
 
 class OnlineVoiceError(Exception):
@@ -103,8 +105,7 @@ SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+|\n+")
 
 
 def no_voice_message(lang: str) -> str:
-    return (f"В Windows нет голоса для языка «{lang}» — добавьте его: Параметры → Время и язык → "
-            "Речь → Добавить голоса")
+    return (_T("В Windows нет голоса для языка «{lang}» — добавьте его: Параметры → Время и язык → Речь → Добавить голоса", lang=lang))
 
 
 def neural_voice(lang: str, gender: str = "female") -> str | None:
@@ -167,7 +168,7 @@ class WindowsVoice:
             voice = comtypes.client.CreateObject("SAPI.SpVoice")
         except Exception:
             log.exception("SAPI not available")
-            raise VTError("Озвучивание недоступно в этой Windows") from None
+            raise VTError(_T("Озвучивание недоступно в этой Windows")) from None
         lcid = LCID.get(lang)
         voices = voice.GetVoices(f"Language={lcid}", "") if lcid else None
         if voices is None or voices.Count == 0:
@@ -277,7 +278,7 @@ class OnlineVoice:
             self.google(text, lang, path)
         except Exception as e:
             log.warning("Google voice failed too (%s: %s)", type(e).__name__, e)
-            raise OnlineVoiceError(self.ms_reason or "не отвечал", voice_failure_reason(e)) from e
+            raise OnlineVoiceError(self.ms_reason or _T("не отвечал"), voice_failure_reason(e)) from e
 
 
 class _Mci:
@@ -406,12 +407,12 @@ class _NeuralRun:
 def offline_reason_text(error: BaseException | None) -> str:
     """The pop-up text when no online voice worked and the Windows voice reads."""
     if isinstance(error, OnlineVoiceError):
-        why = f"Голос Microsoft: {error.ms_reason}.\nГолос Google: {error.google_reason}."
+        why = _T("Голос Microsoft: {ms_reason}.\nГолос Google: {google_reason}.", ms_reason=error.ms_reason, google_reason=error.google_reason)
     elif error is not None:
-        why = f"Причина: {voice_failure_reason(error)}."
+        why = _T("Причина: {reason}.", reason=voice_failure_reason(error))
     else:
-        why = "Причина: не удалось воспроизвести звук."
-    return f"{why}\nЧитаю голосом Windows — он звучит менее естественно."
+        why = _T("Причина: не удалось воспроизвести звук.")
+    return _T("{why}\nЧитаю голосом Windows — он звучит менее естественно.", why=why)
 
 
 def _remove(path: str) -> None:
@@ -462,7 +463,7 @@ class Speaker:
                 self._post(self._note_if_current, run, MSG_GOOGLE)
                 if reason:                  # Microsoft has just failed (not only resting): a pop-up with the reason
                     self._post(self._alert_if_current, run, TITLE_MS_FAILED,
-                               f"Причина: {reason}.\nЧитаю голосом Google Переводчика.")
+                               _T("Причина: {reason}.\nЧитаю голосом Google Переводчика.", reason=reason))
         self.online.on_switch = switched
         self._run = run
         run.start()
@@ -491,7 +492,7 @@ class Speaker:
             self._notify(str(e))
         except Exception:
             log.exception("windows voice failed")
-            self._notify("Не удалось прочитать вслух")
+            self._notify(_T("Не удалось прочитать вслух"))
 
     def stop(self) -> None:
         if self._run is not None:

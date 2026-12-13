@@ -8,14 +8,16 @@ Keys are recognised by their Windows virtual-key code, so the keyboard layout (R
 
 from __future__ import annotations
 
+from .i18n import _T
+
 # action -> (settings field, label in Settings)
 ACTIONS: dict[str, tuple[str, str]] = {
-    "record": ("hotkey_record", "Запись: начать / закончить"),
-    "text": ("hotkey_text", "Окно ввода текста"),
-    "reply": ("hotkey_reply", "Перевести скопированный текст"),
-    "last_reply": ("hotkey_last_reply", "Перевести ответ Claude (как кнопка RU)"),
-    "speak": ("hotkey_speak", "Читать перевод вслух / остановить"),
-    "bar": ("hotkey_bar", "Показать / скрыть строку ввода"),
+    "record": ("hotkey_record", _T("Запись: начать / закончить")),
+    "text": ("hotkey_text", _T("Окно ввода текста")),
+    "reply": ("hotkey_reply", _T("Перевести скопированный текст")),
+    "last_reply": ("hotkey_last_reply", _T("Перевести ответ Claude (как кнопка RU)")),
+    "speak": ("hotkey_speak", _T("Читать перевод вслух / остановить")),
+    "bar": ("hotkey_bar", _T("Показать / скрыть строку ввода")),
 }
 
 MODIFIERS = ("ctrl", "alt", "shift", "windows")
@@ -40,10 +42,10 @@ _VK_NAMES.update({0x70 + i: f"f{i + 1}" for i in range(24)})
 _TYPING_KEYS = {"space", "enter", "tab", "backspace", "delete", "home", "end", "page up", "page down",
                 "left", "up", "right", "down", "insert"}
 
-_PRETTY = {"space": "Пробел", "ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "windows": "Win", "win": "Win",
+_PRETTY = {"space": _T("Пробел"), "ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "windows": "Win", "win": "Win",
            "enter": "Enter", "page up": "PgUp", "page down": "PgDn", "print screen": "PrtSc",
-           "play/pause media": "Play/Pause", "volume up": "Громкость +", "volume down": "Громкость −",
-           "volume mute": "Без звука"}
+           "play/pause media": "Play/Pause", "volume up": _T("Громкость +"), "volume down": _T("Громкость −"),
+           "volume mute": _T("Без звука")}
 
 
 def normalize_hotkey(combo: str) -> str:
@@ -54,7 +56,7 @@ def pretty_hotkey(combo: str) -> str:
     """ctrl+alt+space -> Ctrl+Alt+Пробел; "" -> «нет»."""
     combo = normalize_hotkey(combo)
     if not combo:
-        return "нет"
+        return _T("нет")
     return "+".join(_PRETTY.get(p, p.upper() if len(p) <= 3 else p.capitalize()) for p in combo.split("+"))
 
 
@@ -86,12 +88,12 @@ def hotkey_problem(combo: str) -> str | None:
         return None
     main = [p for p in parts if p not in MODIFIERS]
     if not main:
-        return "Нужна обычная клавиша, не только Ctrl, Alt, Shift или Win"
+        return _T("Нужна обычная клавиша, не только Ctrl, Alt, Shift или Win")
     mods = [p for p in parts if p in MODIFIERS]
     key = main[-1]
     typed = len(key) == 1 or key in _TYPING_KEYS or key.startswith("num ")
     if (not mods or mods == ["shift"]) and typed:
-        return f"«{pretty_hotkey(combo)}» мешала бы печатать — добавьте Ctrl или Alt, или возьмите F1–F24"
+        return _T("«{hotkey}» мешала бы печатать — добавьте Ctrl или Alt, или возьмите F1–F24", hotkey=pretty_hotkey(combo))
     return None
 
 
@@ -104,7 +106,7 @@ def hotkey_conflict(combos: dict[str, str]) -> str | None:
             continue
         if combo in seen:
             a, b = ACTIONS.get(seen[combo], ("", seen[combo]))[1], ACTIONS.get(action, ("", action))[1]
-            return f"«{pretty_hotkey(combo)}» уже назначена: «{a}» и «{b}»"
+            return _T("«{hotkey}» уже назначена: «{a}» и «{b}»", hotkey=pretty_hotkey(combo), a=a, b=b)
         seen[combo] = action
     return None
 
