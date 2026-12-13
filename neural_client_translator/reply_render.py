@@ -25,7 +25,7 @@ LIST = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 INLINE = re.compile(
     r"(?P<code>`[^`\n]+`)"
-    r"|\[(?P<ltext>[^\]\n]+)\]\((?P<url>[^)\s]+)\)"
+    r"|\[(?P<ltext>[^\]\n]+)\]\((?P<url><[^>\n]+>|[^)\s]+)\)"
     r"|\*\*\*(?P<bi>.+?)\*\*\*"
     r"|\*\*(?P<b>.+?)\*\*"
     r"|__(?P<b2>.+?)__"
@@ -143,7 +143,7 @@ def inline(text: str, tags: tuple[str, ...] = (), url: str | None = None) -> lis
         if g["code"]:
             out.append(("text", g["code"][1:-1], tags + ("code",), url))
         elif g["ltext"]:
-            out += inline(g["ltext"], tags + ("link",), g["url"])
+            out += inline(g["ltext"], tags + ("link",), g["url"].strip("<>"))
         elif g["bi"]:
             out += inline(g["bi"], tags + ("b", "i"), url)
         elif g["b"] or g["b2"]:

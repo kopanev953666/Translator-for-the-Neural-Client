@@ -277,8 +277,10 @@ class NextStep:
 
 def next_step_from(parts: list[tuple[str, str]]) -> NextStep | None:
     """parts: the box's own children in order, (kind, name) with kind "text", "close" (its ✕ button) or
-    "option" (an answer button). Text before ✕ is the recap, after it the question."""
-    if not any(k == "close" for k, _n in parts) or not any(k == "text" and n.strip() for k, n in parts):
+    "option" (an answer button). Text before ✕ is the recap, after it the question. A box of buttons alone counts."""
+    # the question may be in the reply itself: then the box holds only the answer buttons and ✕
+    if not any(k == "close" for k, _n in parts) or \
+            not any(k in ("text", "option") and n.strip() for k, n in parts):
         return None
     recap, ask, options, after = [], [], [], False
     for kind, name in parts:
