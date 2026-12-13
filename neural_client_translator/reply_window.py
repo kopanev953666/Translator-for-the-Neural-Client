@@ -308,8 +308,9 @@ class ReplyWindow:
                 row = tk.Frame(frame, bg=BOX_BG)
                 row.pack(fill="x", padx=pad, pady=(round(2 * k), 0))
                 inner_pad = 0
-            tk.Label(row, text=mark or "•", bg=BOX_BG, fg=colour, font=("Segoe UI", 10), width=2,
-                     anchor="nw").pack(side="left", anchor="n", padx=(inner_pad, 0), pady=inner_pad // 2)
+            if mark or not note:            # a suggested task (title and brief) has no mark, like in Claude
+                tk.Label(row, text=mark or "•", bg=BOX_BG, fg=colour, font=("Segoe UI", 10), width=2,
+                         anchor="nw").pack(side="left", anchor="n", padx=(inner_pad, 0), pady=inner_pad // 2)
             texts = tk.Frame(row, bg=BOX_BG)
             texts.pack(side="left", fill="x", expand=True, padx=(0, inner_pad), pady=inner_pad // 2)
             text_wrap = wrap - round(30 * k) - 2 * inner_pad

@@ -170,7 +170,7 @@ class ReplyService:
         if asked and len(texts) < asked:
             notes.append(MSG_FEWER.format(found=len(texts), asked=asked))
         self._translate_and_show(texts, auto, note=" · ".join(notes), previous=r.previous,
-                                 box=getattr(r, "box", None))
+                                 box=getattr(r, "box", None), cards=getattr(r, "cards", None) or [])
 
     def _clipboard_job(self) -> None:
         text = (self.get_clipboard() or "").strip()
@@ -180,7 +180,7 @@ class ReplyService:
         self._translate_and_show([text], auto=False)
 
     def _translate_and_show(self, texts: list[str], auto: bool, note: str = "", previous: bool = False,
-                            box=None) -> None:
+                            box=None, cards: list[str] = ()) -> None:
         """texts: one or several replies, oldest first; several are shown with a title over each.
         box: Claude's next-step box under the newest reply (reply_reader.NextStep), translated and shown last."""
         s = self.get_settings()
@@ -193,6 +193,8 @@ class ReplyService:
         try:
             tr = lambda x: translate_markdown(x, lambda y: translator.translate(y, src, dst)) if x.strip() else x
             result = titled([tr(t[:limit]) for t in texts], previous)
+            for card in cards:                        # suggested tasks under the newest reply
+                result += "\n\n" + translate_card(card, lambda y: translator.translate(y, src, dst))
             if box is not None:
                 result += "\n\n" + box_markdown(tr(box.recap), tr(box.ask), [tr(o) for o in box.options])
         except VTError as e:

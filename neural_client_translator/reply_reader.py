@@ -71,6 +71,7 @@ class ReplyRead:
     texts: list[str] = field(default_factory=list)    # several last replies, oldest first; text = the newest
     plain: bool = False          # the newest reply was read from the screen (no Copy button): no bold or links
     box: "NextStep | None" = None   # Claude Code's next-step box under the newest reply (recap, question, buttons)
+    cards: list[str] = field(default_factory=list)   # suggested-task cards under the newest reply (card_block)
 
 
 def pick_reply(articles: list[dict]) -> tuple[str, int | None]:
@@ -423,6 +424,36 @@ def _task_card(s, el) -> str:
     return card_block("", _text_of(s, heading), rows) if rows else ""
 
 
+UIA_FULL_DESCRIPTION = 30159     # FullDescription property: the brief under a suggested task's title
+
+
+def _full_description(el) -> str:
+    try:
+        return str(el.GetCurrentPropertyValue(UIA_FULL_DESCRIPTION) or "").strip()
+    except Exception:
+        return ""
+
+
+def _suggestion_card(s, el) -> str:
+    """Claude Code's suggested-task card (a caption, then each task as a button named by its title, with its
+    brief as the button's full description; «Start session» and the like have none): a framed card, or ""."""
+    if el.CurrentControlType != UIA_GROUP or (el.CurrentAriaRole or "") == "article":
+        return ""
+    caption, rows = "", []
+    for k in s.children(el):
+        ct = k.CurrentControlType
+        if (k.CurrentAriaRole or "") == "description" and not caption and not rows:
+            caption = (k.CurrentName or "").strip()
+        elif ct == UIA_BUTTON:
+            brief = _full_description(k)
+            title = (k.CurrentName or "").strip()
+            if brief and title:
+                rows.append(("", title, brief))
+        elif ct != UIA_BUTTON and (k.CurrentAriaRole or "") not in ("", "description"):
+            return ""
+    return card_block(caption, "", rows) if caption and rows else ""
+
+
 def _card_text(s, card) -> str:
     question: list[str] = []
     options: list[tuple[str, str]] = []
@@ -521,7 +552,7 @@ def _prose_in(s, el, depth: int = 0) -> list[tuple[str, object]]:
         if CARD_CLASS in _classes(el):
             text = _card_text(s, el)
             return [("p", text)] if text.strip() else []
-        card = _question_card(s, el) or _task_card(s, el)
+        card = _question_card(s, el) or _task_card(s, el) or _suggestion_card(s, el)
         if card:
             return [("p", card)]
     except Exception:
@@ -739,6 +770,20 @@ class _Session:
                 continue
         return None
 
+    def suggestion_cards(self, feed) -> list[str]:
+        """Suggested-task cards after the newest message of the feed (card_block), in screen order."""
+        found = []
+        for el in reversed(self.children(feed)):
+            try:
+                if (el.CurrentAriaRole or "") == "article":
+                    break                    # cards above the newest message belong to an older reply
+                card = _suggestion_card(self, el)
+                if card:
+                    found.append(card)
+            except Exception:
+                continue
+        return found[::-1]
+
     def feed_items(self, feed) -> list[tuple[object, str]]:
         """[(element, kind)] of the Claude Code feed, see pick_feed_actions."""
         out = []
@@ -951,6 +996,11 @@ def _read_last_reply(s, root, count: int) -> ReplyRead:
                 r.box = s.next_step(feed)
             except Exception:
                 log.exception("next-step box not read")
+            if not r.plain:                  # a reply read from the screen already holds its cards
+                try:
+                    r.cards = s.suggestion_cards(feed)
+                except Exception:
+                    log.exception("suggested tasks not read")
         return r
     arts = s.articles(root)
     status, idx = pick_reply([a[1] for a in arts])
