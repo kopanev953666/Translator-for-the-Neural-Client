@@ -13,7 +13,7 @@ from pathlib import Path
 from .errors import VTError
 
 PROJECT_DIR: Path = Path(__file__).resolve().parent.parent
-LNK_NAME = "Voice Translate.lnk"            # autostart: the old name, so the setting of older versions is kept
+LNK_NAME = "Translator for the Neural Client.lnk"
 CREATE_NO_WINDOW = 0x08000000
 CSIDL_DESKTOPDIRECTORY = 0x0010
 CSIDL_STARTUP = 0x0007
@@ -24,7 +24,7 @@ def pythonw_path(project_dir: Path = PROJECT_DIR) -> Path:
 
 
 def is_frozen() -> bool:
-    """True inside the installed VoiceTranslate.exe (PyInstaller build)."""
+    """True inside the installed NeuralClientTranslator.exe (PyInstaller build)."""
     return bool(getattr(sys, "frozen", False))
 
 
@@ -33,7 +33,7 @@ def launch_command(project_dir: Path = PROJECT_DIR) -> tuple[Path, str, Path]:
     if is_frozen():
         exe = Path(sys.executable)
         return exe, "", exe.parent
-    return pythonw_path(project_dir), "-m voicetranslate", Path(project_dir)
+    return pythonw_path(project_dir), "-m neural_client_translator", Path(project_dir)
 
 
 def _special_folder(csidl: int) -> Path:

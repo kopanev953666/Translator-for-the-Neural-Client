@@ -51,7 +51,7 @@ def _app_dir():
     import os
     from pathlib import Path
     # config.APP_DIR, not imported: config has texts of its own, and they must load after set_language
-    return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "VoiceTranslate"
+    return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
 
 
 def pending_language(path=None) -> str:

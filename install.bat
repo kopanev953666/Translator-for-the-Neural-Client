@@ -32,7 +32,7 @@ echo Устанавливаю библиотеки ^(нужен интернет
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto :fail
 
 echo Создаю ярлык на рабочем столе...
-".venv\Scripts\python.exe" -m voicetranslate --create-desktop-shortcut || goto :fail
+".venv\Scripts\python.exe" -m neural_client_translator --create-desktop-shortcut || goto :fail
 
 echo.
 echo Готово. Запускайте программу ярлыком "Translator for the Neural Client" на рабочем столе.

@@ -1,4 +1,4 @@
-"""Settings stored as JSON in %APPDATA%\\VoiceTranslate\\config.json; API key encrypted with DPAPI."""
+"""Settings stored as JSON in %APPDATA%\\NeuralClientTranslator\\config.json; API key encrypted with DPAPI."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ctypes import wintypes
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-APP_DIR: Path = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "VoiceTranslate"
+APP_DIR: Path = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
 MODELS_DIR: Path = APP_DIR / "models"
 CONFIG_PATH: Path = APP_DIR / "config.json"
 

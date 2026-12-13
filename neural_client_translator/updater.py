@@ -22,15 +22,11 @@ from .errors import VTError
 
 log = logging.getLogger(__name__)
 
-REPO = "kopanev953666/Translator-for-the-Neural-Client"     # renamed from voice-translate on 2026-12-13
-# download links are trusted only from our repository; its earlier names are kept, so a copy keeps updating
-# if GitHub still hands out links with an old name. Versions up to 1.0.40 trust only the old names.
-OLD_REPOS = ("kopanev953666/voice-translate", "kopanev953666/neural-client-translator")
-FUTURE_REPO = OLD_REPOS[1]
+REPO = "kopanev953666/Translator-for-the-Neural-Client"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
-DOWNLOAD_PREFIXES = (DOWNLOAD_PREFIX,) + tuple(f"https://github.com/{r}/releases/download/" for r in OLD_REPOS)
-HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "VoiceTranslate-updater"}
+DOWNLOAD_PREFIXES = (DOWNLOAD_PREFIX,)
+HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "NeuralClientTranslator-updater"}
 TIMEOUT = 20                  # seconds for the version check (GitHub sometimes answers slowly); runs in the background
 CHECK_DELAY_MS = 10_000       # after start, so the check never slows the program down
 CHECK_EVERY = 24 * 3600 // 5  # seconds: while the program runs, look again five times a day (every 4 h 48 min)
@@ -51,7 +47,7 @@ MSG_DOWNLOAD = _T("Не удалось скачать обновление — �
 class Update:
     version: str          # "1.0.25"
     url: str              # the installer's download address (in our repository only)
-    name: str             # VoiceTranslate-Setup-1.0.25.exe
+    name: str             # NeuralClientTranslator-Setup-1.0.25.exe
     size: int
     sha256: str = ""      # from GitHub's asset digest, when it gives one
     page: str = ""        # the release page
@@ -83,7 +79,7 @@ def update_from_release(data: dict, current: str) -> Update | None:
         name = asset.get("name") or ""
         url = asset.get("browser_download_url") or ""
         size = asset.get("size") or 0
-        if (name.lower().startswith("voicetranslate-setup") and name.lower().endswith(".exe")
+        if (name.lower().startswith("neuralclienttranslator-setup") and name.lower().endswith(".exe")
                 and url.startswith(DOWNLOAD_PREFIXES) and 0 < size <= MAX_SIZE):
             digest = asset.get("digest") or ""
             sha = digest.split(":", 1)[1].lower() if digest.lower().startswith("sha256:") else ""
@@ -119,7 +115,7 @@ def download(update: Update, progress: Callable[[int], None] | None = None, get:
              folder: Path | None = None) -> Path:
     """Download the installer to a temporary folder and check its size (and SHA-256 when GitHub gave it).
     progress(percent) is called as it goes. Returns the file path; raises VTError."""
-    folder = Path(folder or Path(tempfile.gettempdir()) / "VoiceTranslate-update")
+    folder = Path(folder or Path(tempfile.gettempdir()) / "NeuralClientTranslator-update")
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / update.name
     part = path.with_suffix(".part")

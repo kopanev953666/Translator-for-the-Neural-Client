@@ -1,6 +1,6 @@
 # Translator for the Neural Client
 
-*Переводчик для нейроклиента. Раньше программа называлась Voice Translate. Formerly Voice Translate.*
+*Переводчик для нейроклиента.*
 
 *In English: [see below](#in-english).*
 
@@ -68,13 +68,13 @@ Claude учитывает объём работы не в словах, а в т
 
 Windows может предупредить, что издатель неизвестен: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае».
 
-1. Скачайте **`VoiceTranslate-Setup-<версия>.exe`** из раздела [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) и запустите его. Программа ставится в папку пользователя (`%LOCALAPPDATA%\Programs\Voice Translate`), права администратора не нужны. Python не нужен.
+1. Скачайте **`NeuralClientTranslator-Setup-<версия>.exe`** из раздела [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) и запустите его. Программа ставится в папку пользователя (`%LOCALAPPDATA%\Programs\Translator for the Neural Client`), права администратора не нужны. Python не нужен.
 2. Мастер установки говорит на языке Windows (если такого языка в нём нет — по-английски) и первым делом спрашивает, на каком из 15 языков будет программа; названия языков показаны на языке установщика. При обновлении заранее выбран язык, который программа уже использует.
 3. Мастер установки предложит ярлык на рабочем столе и сразу запустит программу. Она также появится в меню «Пуск».
 4. Чёрного окна не будет — у часов появится серый значок с микрофоном, а внизу экрана — строка ввода.
 
 Обновление — запустите новый установщик поверх: работающую программу он закроет сам, настройки сохранятся. Если у вас стоит версия 1.0.1–1.0.34 (в `C:\Program Files`), установщик закроет программу и предложит удалить прежнюю копию (для этого Windows один раз спросит разрешение).
-Удаление — «Параметры Windows» → «Приложения» → Translator for the Neural Client (в версиях до 1.0.39 — Voice Translate) → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\VoiceTranslate`; их можно удалить вручную.
+Удаление — «Параметры Windows» → «Приложения» → Translator for the Neural Client → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\NeuralClientTranslator`; их можно удалить вручную.
 
 ## Первые шаги
 
@@ -183,7 +183,7 @@ Windows может предупредить, что издатель неизв�
 
 ## Конфиденциальность
 
-Программа не собирает никаких данных и не следит ни за вами, ни за компьютером: в ней нет аналитики, телеметрии, рекламы, учётных записей и регистрации. Настройки и журнал хранятся только на вашем компьютере (`%APPDATA%\VoiceTranslate`), ключ Яндекса — в зашифрованном виде. Программа ничего не отправляет автору.
+Программа не собирает никаких данных и не следит ни за вами, ни за компьютером: в ней нет аналитики, телеметрии, рекламы, учётных записей и регистрации. Настройки и журнал хранятся только на вашем компьютере (`%APPDATA%\NeuralClientTranslator`), ключ Яндекса — в зашифрованном виде. Программа ничего не отправляет автору.
 
 В интернет уходит только то, без чего не сделать работу, и только тем службам, которые выполняют её:
 
@@ -207,11 +207,11 @@ Windows может предупредить, что издатель неизв�
 - **«Речь не распознана»** — запись была слишком короткой или тихой. Говорите чуть громче и держите запись дольше секунды.
 - **«Некорректная комбинация клавиш»** — в настройках введена клавиша, которую программа не знает. Пример правильной записи: `ctrl+alt+space`, `ctrl+shift+f9`.
 - После вставки ваш прежний буфер обмена возвращается сам примерно через секунду.
-- Журнал ошибок: `%APPDATA%\VoiceTranslate\voicetranslate.log`. Там же хранятся настройки (`config.json`) и офлайн-модели (`models`).
+- Журнал ошибок: `%APPDATA%\NeuralClientTranslator\translator.log`. Там же хранятся настройки (`config.json`) и офлайн-модели (`models`).
 
 ## Исходный код
 
-В репозитории лежит исходный код программы (папка `voicetranslate`). Обычным пользователям он не нужен — достаточно установщика из [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest).
+В репозитории лежит исходный код программы (папка `neural_client_translator`). Обычным пользователям он не нужен — достаточно установщика из [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest).
 
 Запуск из исходного кода (нужен Python 3.11 или новее):
 
@@ -221,7 +221,7 @@ Windows может предупредить, что издатель неизв�
 
 ## Лицензия
 
-С версии 1.0.40 программа распространяется по лицензии [PolyForm Strict 1.0.0](LICENSE). Коротко:
+Программа распространяется по лицензии [PolyForm Strict 1.0.0](LICENSE). Коротко:
 
 - **Можно:** бесплатно пользоваться программой в личных некоммерческих целях (для себя, учёбы, хобби), а также учебным, благотворительным, научным и государственным организациям.
 - **Нельзя:** использовать её в коммерческой работе, изменять её, распространять копии (в том числе выкладывать установщик на другие сайты) и делать на её основе свои программы. Делиться можно ссылкой на эту страницу.
@@ -231,7 +231,7 @@ Windows может предупредить, что издатель неизв�
 
 ## In English
 
-Translator for the Neural Client (formerly Voice Translate) is a program for Windows 10/11, free for personal, non-commercial use. It lets you work with Claude Desktop in your own language while Claude itself works in English.
+Translator for the Neural Client is a program for Windows 10/11, free for personal, non-commercial use. It lets you work with Claude Desktop in your own language while Claude itself works in English.
 
 - **Your language → English in Claude.** Press a hotkey and speak, or type in a small input bar that stays on top of all windows. The program translates the text into English and puts it into the Claude Desktop input box. You send it yourself: the program never presses Enter.
 - **Claude's replies → your language.** The «💬» button translates Claude's replies with the program's own translator, so no Claude tokens are spent. Headings, lists, tables, links and code keep their formatting.
@@ -271,7 +271,7 @@ The extra cost applies both ways: Claude's replies in your language would cost t
 
 ### Installation
 
-1. Download **`VoiceTranslate-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Voice Translate`); no administrator rights and no Python are needed.
+1. Download **`NeuralClientTranslator-Setup-<version>.exe`** from [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest) and run it. It installs into your user folder (`%LOCALAPPDATA%\Programs\Translator for the Neural Client`); no administrator rights and no Python are needed.
 2. The installer speaks your Windows language (English if it doesn't have it) and first asks which of the 15 languages the program should use; the language names are shown in the installer's language. When updating, the language the program already uses is preselected.
 3. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
 4. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
@@ -309,7 +309,7 @@ The Claude window must be visible on screen (not minimized or fully covered by a
 
 ### Privacy
 
-The program collects no data and does not monitor you or your computer: there is no analytics, telemetry, ads, accounts or sign-up, and nothing is sent to the author. Settings and the log stay on your computer (`%APPDATA%\VoiceTranslate`); the Yandex key is stored encrypted.
+The program collects no data and does not monitor you or your computer: there is no analytics, telemetry, ads, accounts or sign-up, and nothing is sent to the author. Settings and the log stay on your computer (`%APPDATA%\NeuralClientTranslator`); the Yandex key is stored encrypted.
 
 Only what the work needs goes online, and only to the service that does it:
 
@@ -326,4 +326,4 @@ For personal, non-commercial use the program is free, and all features are avail
 
 ### License
 
-From version 1.0.40 the program is licensed under [PolyForm Strict 1.0.0](LICENSE). In short: you may use it for free for personal, non-commercial purposes (and so may educational, charitable, research and government organizations). You may not use it in commercial work, change it, share copies (including uploading the installer elsewhere) or build your own programs on it; share a link to this page instead. For commercial use, ask the author via [Issues](https://github.com/kopanev953666/Translator-for-the-Neural-Client/issues). Only the text in [LICENSE](LICENSE) is legally binding.
+The program is licensed under [PolyForm Strict 1.0.0](LICENSE). In short: you may use it for free for personal, non-commercial purposes (and so may educational, charitable, research and government organizations). You may not use it in commercial work, change it, share copies (including uploading the installer elsewhere) or build your own programs on it; share a link to this page instead. For commercial use, ask the author via [Issues](https://github.com/kopanev953666/Translator-for-the-Neural-Client/issues). Only the text in [LICENSE](LICENSE) is legally binding.

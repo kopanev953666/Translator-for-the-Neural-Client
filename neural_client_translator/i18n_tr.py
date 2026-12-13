@@ -2,7 +2,7 @@
 
 T: dict[str, str] = {
     "Подождите…": "Lütfen bekleyin…",
-    "Непредвиденная ошибка — подробности в журнале voicetranslate.log": "Beklenmeyen hata — ayrıntılar voicetranslate.log günlüğünde",
+    "Непредвиденная ошибка — подробности в журнале translator.log": "Beklenmeyen hata — ayrıntılar translator.log günlüğünde",
     "Закроется через 20 секунд · наведите мышь — подождёт, щёлкните — закроется": "20 saniye içinde kapanır · fareyi üzerine getirin — bekler, tıklayın — kapanır",
     "Translator for the Neural Client — ожидание": "Translator for the Neural Client — bekliyor",
     "Translator for the Neural Client — идёт запись": "Translator for the Neural Client — kayıt yapılıyor",

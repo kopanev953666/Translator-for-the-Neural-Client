@@ -25,12 +25,12 @@ from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, load_settings, sav
 from .errors import InsertError, VTError
 from .hotkeys import ACTIONS, MODIFIERS, hotkey_conflict, hotkey_map, hotkey_problem, normalize_hotkey, pretty_hotkey
 
-log = logging.getLogger("voicetranslate")
+log = logging.getLogger("neural_client_translator")
 
 APP_TITLE = "Translator for the Neural Client"        # one name in every language
 ICON_PATH = APP_DIR / "icon.ico"
 MSG_WAIT = _T("Подождите…")
-MSG_UNEXPECTED = _T("Непредвиденная ошибка — подробности в журнале voicetranslate.log")
+MSG_UNEXPECTED = _T("Непредвиденная ошибка — подробности в журнале translator.log")
 
 STATE_COLORS = {"idle": "#8a8f98", "recording": "#e53935", "busy": "#f4b400"}
 STATE_TITLES = {"idle": _T("Translator for the Neural Client — ожидание"), "recording": _T("Translator for the Neural Client — идёт запись"),
@@ -1527,7 +1527,7 @@ class App:
             item(_T("Выход"), lambda icon, i: self.post(self.quit)),
         )
         self._images["idle"] = make_icon_image("idle")
-        return pystray.Icon("VoiceTranslate", self._images["idle"], STATE_TITLES["idle"], menu)
+        return pystray.Icon("NeuralClientTranslator", self._images["idle"], STATE_TITLES["idle"], menu)
 
     def _register_hotkeys(self) -> None:
         s = self.controller.settings
@@ -1757,7 +1757,7 @@ def _setup_logging() -> None:
     from logging.handlers import RotatingFileHandler
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
-        h = RotatingFileHandler(APP_DIR / "voicetranslate.log", maxBytes=500_000, backupCount=1, encoding="utf-8")
+        h = RotatingFileHandler(APP_DIR / "translator.log", maxBytes=500_000, backupCount=1, encoding="utf-8")
         h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
         log.addHandler(h)
         log.setLevel(logging.INFO)
@@ -1769,7 +1769,7 @@ def _single_instance() -> bool:
     import ctypes
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
-    App._mutex = kernel32.CreateMutexW(None, False, "Local\\VoiceTranslateSingleInstance")
+    App._mutex = kernel32.CreateMutexW(None, False, "Local\\NeuralClientTranslatorSingleInstance")
     return ctypes.get_last_error() != 183   # ERROR_ALREADY_EXISTS
 
 
@@ -1802,7 +1802,7 @@ def _message_box(text: str) -> None:
 
 
 def _run_bundled_pip(args: list[str]) -> int:
-    """Installed .exe only: `VoiceTranslate.exe --pip install ...` runs the pip bundled inside the exe.
+    """Installed .exe only: `NeuralClientTranslator.exe --pip install ...` runs the pip bundled inside the exe.
     A windowed exe has no console, so pip's output goes to a log file."""
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -1879,7 +1879,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             log.exception("offline engine does not load")
             return 1
-    parser = argparse.ArgumentParser(prog="voicetranslate", description=APP_TITLE)
+    parser = argparse.ArgumentParser(prog="neural_client_translator", description=APP_TITLE)
     parser.add_argument("--selftest", action="store_true", help=_T("показать значок и окна и закрыться через 2 с"))
     parser.add_argument("--create-desktop-shortcut", action="store_true", help=_T("создать ярлык на рабочем столе"))
     args = parser.parse_args(argv)

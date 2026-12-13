@@ -1,8 +1,8 @@
 """On-demand setup of the offline Whisper engine: pip-install faster-whisper and download one model.
 
 Nothing here runs at import time; only ensure_ready() installs or downloads.
-In the installed VoiceTranslate.exe there is no Python on disk: the exe runs its bundled pip
-(`VoiceTranslate.exe --pip install --target <LIBS_DIR> ...`) and the libraries live in LIBS_DIR.
+In the installed NeuralClientTranslator.exe there is no Python on disk: the exe runs its bundled pip
+(`NeuralClientTranslator.exe --pip install --target <LIBS_DIR> ...`) and the libraries live in LIBS_DIR.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .errors import VTError
 PACKAGE = "faster-whisper"
 CREATE_NO_WINDOW = 0x08000000
 INSTALL_TIMEOUT = 15 * 60  # seconds
-LIBS_DIR_NAME = "pylibs"   # under %APPDATA%\\VoiceTranslate, used only by the installed .exe
+LIBS_DIR_NAME = "pylibs"   # under %APPDATA%\\NeuralClientTranslator, used only by the installed .exe
 REQUIRED_FILES = ("model.bin", "config.json", "tokenizer.json")
 # approximate download sizes, MB — only for the "из ~N МБ" hint
 APPROX_MB = {"base": 145, "small": 485, "medium": 1530}

@@ -1,4 +1,4 @@
-"""Entry point: `python -m voicetranslate` (pythonw — без консоли)."""
+"""Entry point: `python -m neural_client_translator` (pythonw — без консоли)."""
 
 import sys
 

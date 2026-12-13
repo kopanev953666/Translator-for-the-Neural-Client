@@ -22,7 +22,7 @@ class Result:
 
 
 def insert_text(text: str, target: str = "claude") -> None:
-    """Default inserter: delegates to voicetranslate.insert (imported lazily — it uses WinAPI)."""
+    """Default inserter: delegates to neural_client_translator.insert (imported lazily — it uses WinAPI)."""
     from .insert import insert_text as _insert_text
     _insert_text(text, target=target)
 
