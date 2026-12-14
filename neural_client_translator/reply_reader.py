@@ -939,6 +939,21 @@ def _claude_hwnd() -> int | None:
     return find_claude_window()
 
 
+def _name(el) -> str:
+    try:
+        return (el.CurrentName or "").strip()
+    except Exception:
+        return ""
+
+
+def feed_reply_id(names: list[str], kinds: list[str], actions: int) -> str:
+    """Id of the reply whose actions are at `actions`: the message's own name («Сообщение 16») — Claude keeps
+    only part of a long conversation loaded, so the count and place of replies repeat from turn to turn."""
+    before = [i for i, k in enumerate(kinds[:actions]) if k == "reply"]
+    name = names[before[-1]] if before else ""
+    return f"feed|{name}" if name else f"feed|{kinds.count('reply')}|{actions}"
+
+
 def turn_state() -> tuple[bool, str]:
     """(Claude is writing a reply right now, id of the last finished reply). Never raises."""
     hwnd = _claude_hwnd()
@@ -951,10 +966,11 @@ def turn_state() -> tuple[bool, str]:
             rid = ""
             feed = s.feed(root)
             if feed is not None:          # Claude Code session (see _read_last_reply)
-                kinds = [k for _e, k in s.feed_items(feed)]
+                items = s.feed_items(feed)
+                kinds = [k for _e, k in items]
                 st, i = pick_feed_actions(kinds, running)
                 if i is not None:
-                    rid = f"feed|{kinds.count('reply')}|{i}"
+                    rid = feed_reply_id([_name(e) if k == "reply" else "" for e, k in items], kinds, i)
                 return running, rid
             arts = s.articles(root)
             status, idx = pick_reply([a[1] for a in arts])
