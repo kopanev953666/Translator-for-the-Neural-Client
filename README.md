@@ -136,7 +136,7 @@ Windows может предупредить, что издатель неизв�
 - **Размер окна перевода** подстраивается под текст: короткий ответ — маленькое окно, длинный — выше, вплоть до всего свободного места над строкой ввода. Полоса прокрутки появляется, только если текст не помещается и туда.
 - В окне перевода: «Копировать» (весь перевод; если часть текста выделена мышью — кнопка становится «Копировать выделенное» и копирует только её), «🔊 Читать вслух» / «■ Остановить», «✕» — закрыть. Окно можно перетащить за заголовок, а размер изменить, потянув за край, верхний угол или уголок «◢» справа внизу (размер запоминается до перезапуска программы). Колесо мыши прокручивает перевод из любого места окна, в том числе над таблицей. Правый щелчок по тексту перевода — меню «Копировать выделенное», «Копировать всё», «Выделить всё». Ctrl+C в окне перевода не работает: окно не забирает клавиатуру у Claude, чтобы не мешать вводу.
 - **Голос** — естественный голос Microsoft (как «Читать вслух» в браузере Edge), женский или мужской, и скорость — в Настройках. Нужен интернет; текст уходит в Microsoft. Если сервис Microsoft не отвечает 6 секунд, читает голос Google Переводчика (внизу окна будет пометка). Без интернета — голос Windows (он звучит менее естественно). Если голос не сработал, справа внизу появится окно с причиной (например, «сервис не прислал звук за 6 секунд» или «нет связи с сервисом»).
-- **Автоперевод** (галочка в Настройках) — каждый законченный ответ переводится сам. Вторая галочка — сразу читать его вслух.
+- **Автоперевод** — каждый законченный ответ переводится сам. При первой установке включён; выключить можно галочкой в Настройках. При обновлении ваш прежний выбор сохраняется. Вторая галочка — сразу читать его вслух.
 
 Ограничения: окно Claude должно быть видно на экране (не свёрнуто и не закрыто целиком другим окном) — иначе программа попросит его открыть. Если Claude пишет, но текста ещё нет, кнопка «💬» переведёт предыдущий законченный ответ (внизу окна будет пометка). Голосу Windows (запасному) нужен голос вашего языка в системе (русский обычно есть; если нужного нет — Параметры → Время и язык → Речь → Добавить голоса). Программа берёт ответ кнопкой «Копировать» самого Claude и потом возвращает в буфер обмена всё, что там было: текст, картинку, скопированные файлы.
 
@@ -192,7 +192,7 @@ Windows может предупредить, что издатель неизв�
 - текст для чтения вслух — голосу Microsoft или Google Переводчика (голос Windows работает без интернета);
 - запрос к GitHub о новой версии — его можно выключить галочкой «Проверять обновления».
 
-Микрофон работает только во время записи, которую вы включили сами. Ответы Claude программа читает с экрана лишь тогда, когда вы нажимаете «💬» (или включили автоперевод), и сразу возвращает ваш прежний буфер обмена.
+Микрофон работает только во время записи, которую вы включили сами. Ответы Claude программа читает с экрана, когда вы нажимаете «💬», а при включённом автопереводе (при первой установке он включён) — после каждого законченного ответа; текст ответа отправляется выбранному переводчику. Автоперевод выключается в Настройках. Программа сразу возвращает ваш прежний буфер обмена.
 
 ## Поддержать автора
 
@@ -303,7 +303,7 @@ Keys can be changed in Settings, tab «Клавиши». There you can also set 
 - **Questions and the task list:** when Claude asks a question with answer options, the button translates the question and every option, framed like in Claude («Question 1 of 3», each option in its own frame). With several questions, the open one is translated; after moving to the next, press the button again. Claude's task list is translated too, with ✓ for done and ◐ for in progress.
 - **Window size:** the translation window fits the text: small for a short reply, taller for a long one, up to all the free space above the input bar. The scroll bar appears only when the text doesn't fit.
 - **In the translation window:** «Копировать» (Copy) copies the whole translation, or only the part you selected with the mouse; right-click the text for a copy menu. «🔊 Читать вслух» (Read aloud) and «✕» (Close).
-- **Automatic translation** (a checkbox in Settings): each finished reply is translated by itself, and can also be read aloud.
+- **Automatic translation:** each finished reply is translated by itself, and can also be read aloud. It is on after a first installation and can be turned off in Settings; an update keeps your earlier choice.
 
 The Claude window must be visible on screen (not minimized or fully covered by another window). The program takes the reply with Claude's own Copy button and then restores everything that was in your clipboard.
 
@@ -318,7 +318,7 @@ Only what the work needs goes online, and only to the service that does it:
 - text to read aloud — to the Microsoft or Google Translate voice (the Windows voice works offline);
 - a version check to GitHub — you can turn it off with the «Check for updates» box.
 
-The microphone records only when you start a recording. Claude's replies are read from the screen only when you press «💬» (or turn on automatic translation), and your clipboard is restored right after.
+The microphone records only when you start a recording. Claude's replies are read from the screen when you press «💬» and, while automatic translation is on (the default for a new installation), after every finished reply; the reply text is sent to the translator you chose. You can turn automatic translation off in Settings. Your clipboard is restored right after.
 
 ### Support the author
 

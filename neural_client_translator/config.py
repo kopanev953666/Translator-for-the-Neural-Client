@@ -64,7 +64,7 @@ class Settings:
     hotkey_last_reply: str = ""       # translate Claude's reply (= the bar's RU button); "" = no key
     hotkey_speak: str = ""            # read the translation aloud / stop
     hotkey_bar: str = ""              # show / hide the input bar
-    reply_auto: bool = False          # translate every finished Claude turn automatically
+    reply_auto: bool = True           # translate every finished Claude turn automatically
     reply_speak_auto: bool = False    # read the translation aloud right away
     tts_engine: str = "neural"        # "neural" (Microsoft neural voices, internet) | "windows" (SAPI, offline)
     tts_voice: str = "female"         # "female" | "male" (neural voice)
@@ -123,6 +123,8 @@ def load_settings(path: Path | None = None) -> Settings:
             values[f.name] = value
         elif expected is not int and isinstance(value, expected):
             values[f.name] = value
+    # on by default only for new installs: settings saved before this option existed keep it off
+    values.setdefault("reply_auto", False)
     enc = data.get(_KEY_ENC_FIELD)
     values[_KEY_FIELD] = unprotect(enc) if isinstance(enc, str) else ""
     return Settings(**values)
