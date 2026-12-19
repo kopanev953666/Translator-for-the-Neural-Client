@@ -34,7 +34,8 @@ def hex_of(rgb: tuple[int, int, int]) -> str:
 
 
 def _font(px: int, bold: bool = False):
-    for name in (("segoeuib.ttf" if bold else "segoeui.ttf"), "arial.ttf"):
+    mac = "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Arial.ttf"
+    for name in (("segoeuib.ttf" if bold else "segoeui.ttf"), "arial.ttf", mac):    # the last one: macOS
         try:
             return ImageFont.truetype(name, px)
         except OSError:

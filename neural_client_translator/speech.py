@@ -21,6 +21,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -311,6 +312,80 @@ class _Mci:
                 self._cmd(f"close {alias}")
             except OSError:
                 pass
+
+
+class _Afplay:
+    """macOS: plays mp3 files with the system player `afplay`. One thread only."""
+
+    def play(self, path: str, stop: threading.Event) -> None:
+        import subprocess
+        proc = subprocess.Popen(["/usr/bin/afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            while proc.poll() is None:
+                if stop.is_set():
+                    proc.terminate()
+                    break
+                time.sleep(0.05)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+class MacVoice:
+    """macOS: the system voice (`say`), offline. The same calls as WindowsVoice."""
+
+    def __init__(self):
+        self._proc = None
+        self._voices: dict[str, str] | None = None
+
+    def _voice_for(self, lang: str) -> str:
+        import subprocess
+        if self._voices is None:
+            self._voices = {}
+            try:
+                out = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
+            except Exception:
+                out = ""
+            for line in out.splitlines():
+                m = re.match(r"^(.+?)\s+([a-z]{2})[_-][A-Z]{2}\s+#", line)
+                if m:
+                    self._voices.setdefault(m.group(2), m.group(1).strip())
+        voice = self._voices.get(lang)
+        if not voice:
+            raise VTError(no_voice_message(lang))
+        return voice
+
+    def speak(self, text: str, lang: str) -> None:
+        import subprocess
+        voice = self._voice_for(lang)
+        self.stop()
+        self._proc = subprocess.Popen(["/usr/bin/say", "-v", voice], stdin=subprocess.PIPE,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        try:
+            self._proc.stdin.write(text)
+            self._proc.stdin.close()
+        except Exception:
+            pass
+
+    def stop(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.terminate()
+        self._proc = None
+
+    def speaking(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def has_voice(self, lang: str) -> bool:
+        try:
+            self._voice_for(lang)
+            return True
+        except VTError:
+            return False
+
+
+if sys.platform == "darwin":
+    _Mci = _Afplay                 # noqa: F811 — the mp3 player of the neural voice
+    WindowsVoice = MacVoice        # noqa: F811 — the offline voice
 
 
 class _NeuralRun:

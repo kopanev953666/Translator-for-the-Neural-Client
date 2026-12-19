@@ -15,9 +15,11 @@ foreground window that is not ours and pastes there.
 from __future__ import annotations
 
 from .i18n import _T
+from . import fonts
 
 import logging
 import os
+import sys
 from typing import Callable
 
 log = logging.getLogger(__name__)
@@ -153,6 +155,9 @@ class InputBar:
         w = self.win = tk.Toplevel(root)
         w.withdraw()
         w.overrideredirect(True)
+        if sys.platform == "darwin":
+            from . import macos
+            macos.allow_keyboard(w)
         w.attributes("-topmost", True)
         w.configure(bg=KEY)
         try:
@@ -162,7 +167,7 @@ class InputBar:
         c = self.canvas = tk.Canvas(w, width=self.w, height=self.h, bg=KEY, highlightthickness=0, bd=0)
         c.pack(fill="both", expand=True)
 
-        self.font = tkfont.Font(family="Segoe UI", size=12)
+        self.font = tkfont.Font(family=fonts.UI, size=fonts.size(12))
         self.text = tk.Text(c, height=1, wrap="word", bd=0, highlightthickness=0, relief="flat",
                             bg=BAR_BG, fg=TEXT_FG, insertbackground=TEXT_FG, font=self.font,
                             padx=0, pady=0, undo=True)
@@ -233,6 +238,9 @@ class InputBar:
 
     # --- field ---
     def _focus_field(self, _e=None):
+        if sys.platform == "darwin":       # a menu-bar app is not activated by a click on its window
+            from . import macos
+            macos.activate_self()
         try:
             self.win.focus_force()
             self.text.focus_set()
@@ -365,6 +373,9 @@ class InputBar:
         w = self.win
         w.deiconify()
         w.update_idletasks()
+        if sys.platform == "darwin":
+            from . import macos
+            macos.round_corners(CORNER * self.k)
         _restore_if_minimized(w)
         w.attributes("-topmost", True)
         w.lift()
@@ -411,7 +422,7 @@ class InputBar:
     def _install_foreground_hook(self) -> None:
         """Windows tells us at once when the active window changes, so a quick click from another window
         into the bar never loses which window was active before (polling below is only a fallback)."""
-        if getattr(self, "_hook", None):
+        if getattr(self, "_hook", None) or sys.platform == "darwin":   # macOS: polling only
             return
         try:
             import ctypes
@@ -661,7 +672,7 @@ class _Tip:
         w.overrideredirect(True)
         w.attributes("-topmost", True)
         w.configure(bg="#555555")
-        self.label = tk.Label(w, text="", bg="#1c1c1c", fg="#ececec", font=("Segoe UI", 9), padx=8, pady=4,
+        self.label = tk.Label(w, text="", bg="#1c1c1c", fg="#ececec", font=fonts.ui(9), padx=8, pady=4,
                               justify="left")
         self.label.pack(padx=1, pady=1)
         _no_activate(w)
@@ -694,6 +705,8 @@ class _Tip:
 
 
 def _no_activate(win) -> None:
+    if sys.platform == "darwin":       # macOS: the bar takes the keyboard (a no-activate window gets no keys);
+        return                         # the paste brings Claude to the front itself
     try:
         import ctypes
         win.update_idletasks()
@@ -706,6 +719,8 @@ def _no_activate(win) -> None:
 
 
 def _is_own_window(hwnd: int) -> bool:
+    if sys.platform == "darwin":          # macOS: "windows" are app process ids
+        return hwnd == os.getpid()
     try:
         import ctypes
         from ctypes import wintypes
@@ -717,6 +732,10 @@ def _is_own_window(hwnd: int) -> bool:
 
 
 def _foreground_outside_this_process() -> int:
+    if sys.platform == "darwin":
+        from . import macos
+        pid = macos.frontmost_pid() or 0
+        return 0 if pid == os.getpid() else pid
     try:
         import ctypes
         hwnd = ctypes.windll.user32.GetForegroundWindow()

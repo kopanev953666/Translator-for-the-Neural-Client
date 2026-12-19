@@ -1,0 +1,285 @@
+"""macOS: the parts of Windows UI Automation that reply_reader uses, made from the macOS Accessibility API.
+
+Claude Desktop is Chromium on both systems, so its window tree has the same shape. Each Accessibility element
+is wrapped to answer the UIA names reply_reader reads (CurrentControlType, CurrentAriaRole, CurrentName,
+CurrentClassName, FindAll, the Invoke pattern), so its rules stay the same on both systems.
+Imported only on macOS (pyobjc).
+"""
+
+from __future__ import annotations
+
+import logging
+
+import ApplicationServices as AX
+from CoreFoundation import CFEqual
+
+log = logging.getLogger(__name__)
+
+# UIA control types (values as in reply_reader)
+GROUP, TOOLBAR, BUTTON, EDIT, CHECKBOX, RADIO, STATUS, LISTITEM = 50026, 50021, 50000, 50004, 50002, 50013, 50017, 50007
+TEXT, LIST, HYPERLINK, TABLE, WINDOW, DOCUMENT, PANE = 50020, 50008, 50005, 50036, 50032, 50030, 50033
+CONTROL_TYPE_PROPERTY = 30003
+INVOKE_PATTERN, SCROLL_PATTERN = 10000, 10004
+FULL_DESCRIPTION = 30159
+
+_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXDOMClassList", "AXHelp"]
+
+_ROLES = {   # AXRole -> (UIA control type, ARIA role)
+    "AXButton": (BUTTON, "button"),
+    "AXPopUpButton": (BUTTON, "button"),
+    "AXMenuButton": (BUTTON, "button"),
+    "AXRadioButton": (RADIO, "radio"),
+    "AXToolbar": (TOOLBAR, "toolbar"),
+    "AXTextArea": (EDIT, "textbox"),
+    "AXTextField": (EDIT, "textbox"),
+    "AXStaticText": (TEXT, "description"),
+    "AXHeading": (TEXT, "heading"),
+    "AXList": (LIST, "list"),
+    "AXLink": (HYPERLINK, "link"),
+    "AXTable": (TABLE, "table"),
+    "AXRow": (GROUP, "row"),
+    "AXCell": (GROUP, "cell"),
+    "AXWindow": (WINDOW, ""),
+    "AXWebArea": (DOCUMENT, ""),
+    "AXScrollArea": (PANE, ""),
+}
+_SUBROLES = {
+    "AXDocumentArticle": (GROUP, "article"),
+    "AXApplicationStatus": (STATUS, "status"),
+    "AXCodeStyleGroup": (GROUP, "code"),
+    "AXToggleButton": (BUTTON, "button"),
+}
+
+
+class _Cond:
+    def __init__(self, kind, *args):
+        self.kind, self.args = kind, args
+
+    def match(self, el) -> bool:
+        if self.kind == "eq":
+            prop, value = self.args
+            return prop == CONTROL_TYPE_PROPERTY and el.CurrentControlType == value
+        if self.kind == "or":
+            return any(c.match(el) for c in self.args)
+        return True
+
+
+class _Found:
+    def __init__(self, items):
+        self._items = items
+        self.Length = len(items)
+
+    def GetElement(self, i):
+        return self._items[i]
+
+
+class _Invoke:
+    def __init__(self, el):
+        self._el = el
+
+    def QueryInterface(self, _iface):
+        return self
+
+    def Invoke(self):
+        err = AX.AXUIElementPerformAction(self._el.ref, "AXPress")
+        if err:
+            raise OSError(f"AXPress failed: {err}")
+
+
+class Element:
+    """One Accessibility element with the UIA property names reply_reader uses."""
+
+    __slots__ = ("ref", "_a", "_kids", "_parent")
+
+    def __init__(self, ref, parent: "Element | None" = None):
+        self.ref = ref
+        self._a: dict | None = None
+        self._kids: list | None = None
+        self._parent = parent
+
+    def _attrs(self) -> dict:
+        if self._a is None:
+            err, vals = AX.AXUIElementCopyMultipleAttributeValues(self.ref, _ATTRS, 0, None)
+            a = {}
+            if err == 0 and vals:
+                for k, v in zip(_ATTRS, vals):
+                    # missing attributes come back as AXValue error objects
+                    if v is not None and type(v).__name__ not in ("AXValueRef", "__NSCFType"):
+                        a[k] = v
+            self._a = a
+        return self._a
+
+    def _get(self, name):
+        return self._attrs().get(name)
+
+    @property
+    def role(self) -> str:
+        return str(self._get("AXRole") or "")
+
+    @property
+    def subrole(self) -> str:
+        return str(self._get("AXSubrole") or "")
+
+    def _kind(self) -> tuple[int, str]:
+        sub = _SUBROLES.get(self.subrole)
+        if sub:
+            return sub
+        if self.role == "AXCheckBox":
+            return CHECKBOX, "checkbox"
+        if self.role == "AXGroup" and self.subrole == "AXApplicationGroup" and self._holds_articles():
+            return GROUP, "feed"
+        return _ROLES.get(self.role, (GROUP, ""))
+
+    def _holds_articles(self) -> bool:
+        return any(k.subrole == "AXDocumentArticle" for k in self.children())
+
+    @property
+    def CurrentControlType(self) -> int:
+        return self._kind()[0]
+
+    @property
+    def CurrentAriaRole(self) -> str:
+        return self._kind()[1]
+
+    @property
+    def CurrentName(self) -> str:
+        if self.role == "AXStaticText":
+            v = self._get("AXValue")
+            return str(v) if v is not None else ""
+        t = self._get("AXTitle") or self._get("AXDescription") or ""
+        return str(t)
+
+    @property
+    def CurrentClassName(self) -> str:
+        cl = self._get("AXDOMClassList")
+        return " ".join(str(c) for c in cl) if cl else ""
+
+    @property
+    def CurrentIsOffscreen(self) -> bool:
+        return False
+
+    def GetCurrentPropertyValue(self, prop):
+        if prop == FULL_DESCRIPTION:
+            return str(self._get("AXHelp") or "")
+        return None
+
+    def GetCurrentPattern(self, pattern):
+        if pattern == INVOKE_PATTERN:
+            return _Invoke(self)
+        return None          # scrolling: not on macOS yet (the conversation is read as drawn)
+
+    # --- tree ---
+    def _raw_children(self) -> list["Element"]:
+        err, kids = AX.AXUIElementCopyAttributeValue(self.ref, "AXChildren", None)
+        return [Element(k, self) for k in (kids or [])] if err == 0 else []
+
+    def children(self) -> list["Element"]:
+        """Children as UIA's control view shows them. The feed's messages sit in one more plain group on macOS
+        (no name, class or role): it is skipped so the feed's children are the messages, as on Windows."""
+        if self._kids is None:
+            kids = self._raw_children()
+            if self.role == "AXGroup" and self.subrole == "AXApplicationGroup":
+                flat = []
+                for k in kids:
+                    if k._is_plain_wrapper() and any(g.subrole == "AXDocumentArticle" for g in k._raw_children()):
+                        flat += k.children()
+                    else:
+                        flat.append(k)
+                kids = flat
+            self._kids = kids
+        return self._kids
+
+    def _is_plain_wrapper(self) -> bool:
+        return self.role == "AXGroup" and not self.subrole and not self.CurrentName and not self.CurrentClassName
+
+    def parent(self) -> "Element | None":
+        if self._parent is not None:
+            return self._parent
+        err, p = AX.AXUIElementCopyAttributeValue(self.ref, "AXParent", None)
+        return Element(p) if err == 0 and p is not None else None
+
+    def FindAll(self, _scope, cond: _Cond) -> _Found:
+        out = []
+
+        def walk(el, depth):
+            if depth > 60:
+                return
+            for k in el.children():
+                if cond.match(k):
+                    out.append(k)
+                walk(k, depth + 1)
+
+        walk(self, 0)
+        return _Found(out)
+
+    def __bool__(self):
+        return True
+
+
+class _Walker:
+    @staticmethod
+    def GetParentElement(el):
+        return el.parent()
+
+
+class Automation:
+    """The IUIAutomation methods reply_reader calls."""
+
+    ControlViewWalker = _Walker()
+
+    @staticmethod
+    def CreatePropertyCondition(prop, value):
+        return _Cond("eq", prop, value)
+
+    @staticmethod
+    def CreateOrCondition(a, b):
+        return _Cond("or", a, b)
+
+    @staticmethod
+    def CompareElements(a, b) -> bool:
+        return bool(CFEqual(a.ref, b.ref))
+
+    @staticmethod
+    def ElementFromHandle(pid: int):
+        """The Claude window to read: its focused (or main, or first) window."""
+        app = AX.AXUIElementCreateApplication(int(pid))
+        enable_tree(app)
+        for attr in ("AXFocusedWindow", "AXMainWindow"):
+            err, w = AX.AXUIElementCopyAttributeValue(app, attr, None)
+            if err == 0 and w is not None:
+                return Element(w)
+        err, wins = AX.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+        if err == 0 and wins:
+            return Element(wins[0])
+        return Element(app)
+
+
+class Patterns:
+    """Stand-in for comtypes.gen.UIAutomationClient (only the interface names are used)."""
+    IUIAutomationInvokePattern = object()
+    IUIAutomationScrollPattern = object()
+
+
+_enabled: set[int] = set()
+
+
+def enable_tree(app_ref) -> None:
+    """Chromium builds its full Accessibility tree only when asked (as for VoiceOver)."""
+    try:
+        err, pid = AX.AXUIElementGetPid(app_ref, None)
+    except Exception:
+        pid = None
+    if pid in _enabled:
+        return
+    AX.AXUIElementSetAttributeValue(app_ref, "AXManualAccessibility", True)
+    if pid is not None:
+        _enabled.add(pid)
+        import time
+        time.sleep(0.5)      # the first time: let Chromium build the tree
+
+
+def is_trusted(prompt: bool = False) -> bool:
+    """The Accessibility permission (System Settings › Privacy & Security › Accessibility)."""
+    if prompt:
+        return bool(AX.AXIsProcessTrustedWithOptions({"AXTrustedCheckOptionPrompt": True}))
+    return bool(AX.AXIsProcessTrusted())

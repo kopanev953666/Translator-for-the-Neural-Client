@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import time
 from ctypes import wintypes
 
@@ -55,6 +56,9 @@ def skipped(fmt: int) -> bool:
 
 
 def save_all() -> list[tuple[int, bytes]] | None:
+    if sys.platform == "darwin":
+        from . import macos
+        return macos.save_all()
     """Every memory-block format on the clipboard, in clipboard order; None when the clipboard cannot be
     opened or holds too much. An empty list for an empty clipboard."""
     u, k = _api()
@@ -86,6 +90,9 @@ def save_all() -> list[tuple[int, bytes]] | None:
 
 
 def restore_all(saved: list[tuple[int, bytes]]) -> bool:
+    if sys.platform == "darwin":
+        from . import macos
+        return macos.restore_all(saved)
     """Put the saved formats back (the clipboard is emptied first)."""
     u, k = _api()
     if not _open(u):

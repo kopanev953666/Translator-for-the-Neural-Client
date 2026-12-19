@@ -8,7 +8,7 @@
 
 Можно и не говорить, а набрать текст в маленьком окне — результат тот же.
 
-Коротко, что умеет программа (Windows 10/11):
+Коротко, что умеет программа (Windows 10/11 и macOS):
 
 - **Ваш язык → английский в Claude:** голосом или текстом в строке ввода поверх всех окон; перевод встаёт в поле ввода Claude Desktop, отправляете вы сами.
 - **Ответы Claude → на ваш язык:** кнопка «💬» (на ней код вашего языка, например RU) переводит ответы Claude самой программой, без токенов Claude, с сохранением оформления (заголовки, списки, таблицы, ссылки, код).
@@ -75,6 +75,21 @@ Windows может предупредить, что издатель неизв�
 
 Обновление — запустите новый установщик поверх: работающую программу он закроет сам, настройки сохранятся. Если у вас стоит версия 1.0.1–1.0.34 (в `C:\Program Files`), установщик закроет программу и предложит удалить прежнюю копию (для этого Windows один раз спросит разрешение).
 Удаление — «Параметры Windows» → «Приложения» → Translator for the Neural Client → «Удалить». Настройки и скачанные модели остаются в `%APPDATA%\NeuralClientTranslator`; их можно удалить вручную.
+
+## Установка на Mac
+
+Версия для Mac проверена на macOS 15 (Mac с процессором Intel). На Mac с процессором Apple M1–M4 она должна запускаться через Rosetta, но там ещё не проверялась.
+
+1. Скачайте **`NeuralClientTranslator-<версия>-mac.dmg`** из раздела [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest), откройте его и перетащите «Translator for the Neural Client» в папку «Программы» (Applications). Затем извлеките диск установщика (стрелка рядом с ним в боковой панели Finder) и запускайте программу из «Программ» или Launchpad.
+2. У программы нет подписи Apple, поэтому при первом запуске macOS скажет, что не может проверить разработчика. Нажмите «Готово», откройте «Системные настройки» → «Конфиденциальность и безопасность», внизу нажмите «Всё равно открыть» и подтвердите паролем Mac.
+3. **Универсальный доступ** — без него программа не может вставлять перевод в Claude, переводить ответы и ловить горячие клавиши. При первом запуске macOS сама покажет запрос: «Открыть Системные настройки» → «Конфиденциальность и безопасность» → «Универсальный доступ» → включите «Translator for the Neural Client». Программа сама перезапустится через пару секунд.
+4. **Микрофон** — при первой записи macOS спросит разрешение, нажмите «Разрешить».
+5. Значок программы — в строке меню вверху справа (в Dock его нет); там же Настройки и выход.
+
+Горячие клавиши на Mac те же, только называются по-маковски: Ctrl = Control, Alt = Option, Win = Command. По умолчанию: Control+Option+Пробел — запись, Control+Option+T — окно ввода текста, Control+Option+R — перевести скопированный текст.
+
+Обновление — скачайте новый `.dmg` и перетащите программу в «Программы» с заменой (сначала закройте её: значок в строке меню → «Выход»). Разрешения сохраняются. Новые версии для Mac программа сама не предлагает — заглядывайте в [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest).
+Удаление — перетащите программу из «Программ» в Корзину. Настройки остаются в `~/Library/Application Support/NeuralClientTranslator`.
 
 ## Первые шаги
 
@@ -275,6 +290,18 @@ The extra cost applies both ways: Claude's replies in your language would cost t
 2. The installer speaks your Windows language (English if it doesn't have it) and first asks which of the 15 languages the program should use; the language names are shown in the installer's language. When updating, the language the program already uses is preselected.
 3. Windows may warn that the publisher is unknown, because the program has no paid digital signature. Click «More info» (Подробнее) → «Run anyway» (Выполнить в любом случае).
 4. The program appears as an icon in the system tray and as an input bar at the bottom of the screen. New versions are offered automatically: the program checks at startup and 5 times a day, and this can be turned off in Settings.
+
+### Installation on Mac
+
+Tested on macOS 15 (Intel Mac). On Apple M1–M4 Macs it should run through Rosetta, but this has not been tested yet.
+
+1. Download **`NeuralClientTranslator-<version>-mac.dmg`** from [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest), open it and drag «Translator for the Neural Client» into Applications. Then eject the installer disk and start the program from Applications or Launchpad.
+2. The program has no Apple signature, so on the first start macOS says it cannot verify the developer. Click «Done», open System Settings → Privacy & Security, click «Open Anyway» at the bottom and confirm with your Mac password.
+3. **Accessibility** is needed to paste into Claude, translate replies and catch hotkeys. macOS asks for it on the first start: «Open System Settings» → Privacy & Security → Accessibility → turn on «Translator for the Neural Client». The program restarts by itself a couple of seconds later.
+4. **Microphone** — macOS asks the first time you record; click «Allow».
+5. The program's icon is in the menu bar at the top right (not in the Dock).
+
+Hotkeys are the same with Mac names: Ctrl = Control, Alt = Option, Win = Command. Updates: download the new `.dmg` and replace the program in Applications (quit it first); permissions are kept.
 
 ### First steps
 

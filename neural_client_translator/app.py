@@ -9,6 +9,7 @@ Threads:
 from __future__ import annotations
 
 from .i18n import _T
+from . import fonts
 
 import logging
 import queue
@@ -18,6 +19,8 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
+
+MAC = sys.platform == "darwin"     # macOS: system parts from macos.py / mac_*.py
 
 from . import autostart, donate, i18n, pipeline
 from .audio import Recorder
@@ -299,6 +302,9 @@ class HotkeyManager:
             self._held.clear()
 
     def _kb(self):
+        if self._backend is None and MAC:
+            from . import mac_hotkeys
+            self._backend = mac_hotkeys.backend()
         if self._backend is None:
             import keyboard
             self._backend = keyboard
@@ -398,6 +404,14 @@ def create_desktop_shortcut() -> Path:
     return lnk
 
 
+def _event_vk(e) -> int:
+    """The Windows virtual-key code of a Tk key event (on macOS converted from the Mac key code)."""
+    if MAC:
+        from . import mac_hotkeys
+        return mac_hotkeys.tk_event_vk(e)
+    return int(e.keycode)
+
+
 # ---------------------------------------------------------------- Win32 helpers for Tk windows
 
 def _hwnd_of(win) -> int:
@@ -409,6 +423,10 @@ def _hwnd_of(win) -> int:
 
 def _make_no_activate(win) -> None:
     """Tool window that never takes focus away from Claude (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)."""
+    if MAC:
+        from . import macos
+        macos.make_no_activate(win)
+        return
     import ctypes
     hwnd = _hwnd_of(win)
     if not hwnd:
@@ -420,6 +438,9 @@ def _make_no_activate(win) -> None:
 
 
 def _work_area(root) -> tuple[int, int, int, int]:
+    if MAC:
+        from . import macos
+        return macos.work_area(root)
     try:
         import ctypes
         from ctypes import wintypes
@@ -471,10 +492,10 @@ class StatusWindow:
         w.attributes("-topmost", True)
         w.configure(bg=BG, highlightthickness=1, highlightbackground="#3c4043")
         pad = dict(bg=BG, anchor="w", justify="left", wraplength=400)
-        self.title = tk.Label(w, font=("Segoe UI", 10, "bold"), fg=FG, **pad)
-        self.line1 = tk.Label(w, font=("Segoe UI", 9), fg=MUTED, **pad)
-        self.line2 = tk.Label(w, font=("Segoe UI", 11), fg=FG, **pad)
-        self.line3 = tk.Label(w, font=("Segoe UI", 9), fg=MUTED, **pad)
+        self.title = tk.Label(w, font=fonts.ui(10, "bold"), fg=FG, **pad)
+        self.line1 = tk.Label(w, font=fonts.ui(9), fg=MUTED, **pad)
+        self.line2 = tk.Label(w, font=fonts.ui(11), fg=FG, **pad)
+        self.line3 = tk.Label(w, font=fonts.ui(9), fg=MUTED, **pad)
         for lbl in (self.title, self.line1, self.line2, self.line3):
             lbl.bind("<Button-1>", lambda e: self.hide())
         w.bind("<Button-1>", lambda e: self.hide())
@@ -614,16 +635,16 @@ class UpdateWindow:
         w.attributes("-topmost", True)
         w.configure(bg=BG, highlightthickness=1, highlightbackground="#3c4043")
         pad = dict(bg=BG, anchor="w", justify="left", wraplength=400)
-        self.title = tk.Label(w, font=("Segoe UI", 10, "bold"), fg=OK, **pad)
+        self.title = tk.Label(w, font=fonts.ui(10, "bold"), fg=OK, **pad)
         self.title.pack(fill="x", padx=12, pady=(10, 2))
-        self.text = tk.Label(w, font=("Segoe UI", 10), fg=FG, **pad)
+        self.text = tk.Label(w, font=fonts.ui(10), fg=FG, **pad)
         self.text.pack(fill="x", padx=12, pady=(0, 6))
         self.buttons = tk.Frame(w, bg=BG)
         self.buttons.pack(fill="x", padx=12, pady=(0, 6))
         self.update_btn = self._button(_T("Обновить"), on_update, primary=True)
         self.later_btn = self._button(_T("Позже"), self.hide)
         self.skip_btn = self._button(_T("Пропустить эту версию"), on_skip)
-        self.hint = tk.Label(w, font=("Segoe UI", 9), fg=MUTED, **pad)
+        self.hint = tk.Label(w, font=fonts.ui(9), fg=MUTED, **pad)
         self.hint.pack(fill="x", padx=12, pady=(0, 10))
         w.bind("<Enter>", lambda e: self._schedule_hide(None))
         w.bind("<Leave>", lambda e: self._schedule_hide(HOVER_LEAVE_MS) if e.widget is w and self._closable else None)
@@ -636,7 +657,7 @@ class UpdateWindow:
         import tkinter as tk
         bg = "#8ab4f8" if primary else "#3c4043"
         fg = "#202124" if primary else FG
-        b = tk.Label(self.buttons, text=text, bg=bg, fg=fg, font=("Segoe UI", 9, "bold" if primary else "normal"),
+        b = tk.Label(self.buttons, text=text, bg=bg, fg=fg, font=fonts.ui(9, "bold" if primary else "normal"),
                      padx=10, pady=3, cursor="hand2")
         b.pack(side="left", padx=(0, 6))
         b.bind("<ButtonRelease-1>", lambda e: cmd())
@@ -703,6 +724,11 @@ class UpdateWindow:
             pass
 
 
+ACCESS_POLL_MS = 2000  # macOS: how often to look whether «Accessibility» was granted
+DONATE_WRAP = 380     # text column of the donation reminder, px at 100 % scale
+
+
+
 class DonateWindow:
     """The one-time reminder about donations, bottom-right. «✕» closes it; like the other messages it goes
     away after WELCOME_MS and waits while the mouse is over it."""
@@ -715,23 +741,39 @@ class DonateWindow:
         w.overrideredirect(True)
         w.attributes("-topmost", True)
         w.configure(bg=BG, highlightthickness=1, highlightbackground="#3c4043")
-        pad = dict(bg=BG, anchor="w", justify="left", wraplength=400)
+        try:
+            k = max(1.0, root.winfo_fpixels("1i") / 96.0)
+        except Exception:
+            k = 1.0
+        # one text column for the title, the text and the hint: no ragged right edge and no empty corner
+        wrap = round(DONATE_WRAP * k)
+        side = round(16 * k)
+        self.width = wrap + 2 * side + 2
+        pad = dict(bg=BG, anchor="w", justify="left", wraplength=wrap)
         head = tk.Frame(w, bg=BG)
-        head.pack(fill="x", padx=12, pady=(10, 2))
-        close = tk.Label(head, text="✕", bg=BG, fg=MUTED, font=("Segoe UI", 10), cursor="hand2", padx=4)
-        close.pack(side="right")
+        head.pack(fill="x", padx=(side, round(8 * k)), pady=(round(12 * k), round(6 * k)))
+        close = tk.Label(head, text="✕", bg=BG, fg=MUTED, font=fonts.ui(11), cursor="hand2", padx=4)
+        close.pack(side="right", anchor="n")
         close.bind("<ButtonRelease-1>", lambda e: self.hide())
-        tk.Label(head, text=donate.TITLE, font=("Segoe UI", 10, "bold"), fg=OK, bg=BG, anchor="w").pack(
-            side="left")
-        tk.Label(w, text=donate.BODY, font=("Segoe UI", 10), fg=FG, **pad).pack(fill="x", padx=12, pady=(0, 8))
+        close.bind("<Enter>", lambda e: close.config(fg=FG))
+        close.bind("<Leave>", lambda e: close.config(fg=MUTED))
+        tk.Label(head, text=donate.TITLE, font=fonts.ui(11, "bold"), fg=OK, bg=BG, anchor="w",
+                 justify="left", wraplength=wrap - round(24 * k)).pack(side="left", fill="x")
+        tk.Label(w, text=donate.BODY, font=fonts.ui(10), fg=FG, **pad).pack(
+            fill="x", padx=side, pady=(0, round(12 * k)))
         buttons = tk.Frame(w, bg=BG)
-        buttons.pack(fill="x", padx=12, pady=(0, 6))
-        for text, cmd, bg, fg in ((donate.LINK_TEXT, on_support, "#8ab4f8", "#202124"),
-                                  (donate.NEVER_TEXT, on_never, "#3c4043", FG)):
-            b = tk.Label(buttons, text=text, bg=bg, fg=fg, font=("Segoe UI", 9), padx=10, pady=3, cursor="hand2")
-            b.pack(side="left", padx=(0, 6))
+        buttons.pack(fill="x", padx=side, pady=(0, round(10 * k)))
+        for text, cmd, bg, hover, fg, weight in (
+                (donate.LINK_TEXT, on_support, "#8ab4f8", "#aecbfa", "#202124", "bold"),
+                (donate.NEVER_TEXT, on_never, "#3c4043", "#4a4e52", FG, "normal")):
+            b = tk.Label(buttons, text=text, bg=bg, fg=fg, font=fonts.ui(10, weight),
+                         padx=round(14 * k), pady=round(5 * k), cursor="hand2")
+            b.pack(side="left", padx=(0, round(8 * k)))
             b.bind("<ButtonRelease-1>", lambda e, cmd=cmd: cmd())
-        tk.Label(w, text=donate.HINT, font=("Segoe UI", 9), fg=MUTED, **pad).pack(fill="x", padx=12, pady=(0, 10))
+            b.bind("<Enter>", lambda e, b=b, c=hover: b.config(bg=c))
+            b.bind("<Leave>", lambda e, b=b, c=bg: b.config(bg=c))
+        tk.Label(w, text=donate.HINT, font=fonts.ui(9), fg=MUTED, **pad).pack(
+            fill="x", padx=side, pady=(0, round(12 * k)))
         w.bind("<Enter>", lambda e: self._schedule_hide(None))
         w.bind("<Leave>", lambda e: self._schedule_hide(HOVER_LEAVE_MS) if e.widget is w else None)
         self._timer = None
@@ -739,7 +781,7 @@ class DonateWindow:
 
     def show(self) -> None:
         self.win.update_idletasks()
-        width = max(320, self.win.winfo_reqwidth())
+        width = max(self.width, self.win.winfo_reqwidth())
         height = self.win.winfo_reqheight()
         left, top, right, bottom = _work_area(self.root)
         self.win.geometry(f"{width}x{height}+{right - width - 16}+{bottom - height - 16}")
@@ -784,7 +826,7 @@ class TextWindow:
         frame.pack(fill="both", expand=True)
         self.caption = ttk.Label(frame, text="")
         self.caption.pack(anchor="w")
-        self.text = tk.Text(frame, width=64, height=7, wrap="word", font=("Segoe UI", 11), undo=True)
+        self.text = tk.Text(frame, width=64, height=7, wrap="word", font=fonts.ui(11), undo=True)
         self.text.pack(fill="both", expand=True, pady=6)
         self.hint = ttk.Label(frame, text=_T("Ctrl+Enter — перевести и вставить · Esc — закрыть"))
         self.hint.pack(anchor="w")
@@ -903,7 +945,7 @@ class HotkeyEditor:
         from .hotkeys import VK_ESCAPE, combo_from_keys, modifier_of
         if not self.capturing:
             return ""
-        vk = int(e.keycode)
+        vk = _event_vk(e)
         if vk == VK_ESCAPE:
             self.cancel()
             return "break"
@@ -927,7 +969,7 @@ class HotkeyEditor:
 
     def _release(self, e) -> str:
         from .hotkeys import modifier_of
-        mod = modifier_of(int(e.keycode))
+        mod = modifier_of(_event_vk(e))
         if mod:
             self.mods.discard(mod)
         return "break" if self.capturing else ""
@@ -990,7 +1032,7 @@ class SettingsWindow:
             return v, cb
 
         def section(text):
-            ttk.Label(f, text=text, font=("Segoe UI", 10, "bold")).grid(
+            ttk.Label(f, text=text, font=fonts.ui(10, "bold")).grid(
                 row=self._row, column=0, columnspan=2, sticky="w", pady=(10, 2))
             self._row += 1
 
@@ -1023,7 +1065,8 @@ class SettingsWindow:
         row(_T("Переводчик"), tr)
         self.key_var = tk.StringVar(value=s.yandex_api_key)
         self.key_entry = ttk.Entry(f, textvariable=self.key_var, show="•", width=46)
-        row(_T("API-ключ Yandex Cloud"), self.key_entry, _T("Хранится зашифрованным средствами Windows"))
+        row(_T("API-ключ Yandex Cloud"), self.key_entry,
+            _T("Хранится в связке ключей macOS") if MAC else _T("Хранится зашифрованным средствами Windows"))
         self.show_key = tk.BooleanVar(value=False)
         ttk.Checkbutton(f, text=_T("Показать ключ"), variable=self.show_key,
                         command=lambda: self.key_entry.config(show="" if self.show_key.get() else "•")
@@ -1041,7 +1084,8 @@ class SettingsWindow:
         row(_T("Куда вставлять"), tf)
 
         ttk.Label(keys_tab, text=_T("«Изменить» — и нажмите нужные клавиши: сочетание (например, Ctrl+Shift+F9) "
-                  "или одну клавишу (F8). Esc — отмена. «Убрать» — действие без клавиши."),
+                  "или одну клавишу (F8). Esc — отмена. «Убрать» — действие без клавиши.").replace(
+                      "Ctrl+", "Control+" if MAC else "Ctrl+"),
                   foreground=MUTED, wraplength=560).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.keys = HotkeyEditor(keys_tab, w, app, 1)
 
@@ -1054,7 +1098,8 @@ class SettingsWindow:
             auto_on = s.autostart
         self.auto_var = tk.BooleanVar(value=auto_on)
         self._auto_initial = auto_on
-        ttk.Checkbutton(f, text=_T("Запускать вместе с Windows"), variable=self.auto_var).grid(
+        ttk.Checkbutton(f, text=_T("Запускать при входе в систему") if MAC else _T("Запускать вместе с Windows"),
+                        variable=self.auto_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self._row += 1
         self.float_var = tk.BooleanVar(value=s.float_button)
@@ -1063,7 +1108,8 @@ class SettingsWindow:
         self._row += 1
         self.update_var = tk.BooleanVar(value=s.update_check)
         upd = ttk.Frame(f)
-        upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        if not MAC:          # releases carry only the Windows installer: no update checks on macOS
+            upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         ttk.Checkbutton(upd, text=_T("Проверять обновления (GitHub): при запуске и 5 раз в сутки"),
                         variable=self.update_var).pack(
             side="left")
@@ -1097,7 +1143,7 @@ class SettingsWindow:
         btns.pack(fill="x")
         ttk.Label(btns, text=donate.FREE_TEXT, foreground=MUTED).pack(side="left")
         link = ttk.Label(btns, text=donate.LINK_TEXT, foreground="#1a73e8", cursor="hand2",
-                         font=("Segoe UI", 9, "underline"))
+                         font=fonts.ui(9, "underline"))
         link.pack(side="left", padx=(6, 0))
         link.bind("<ButtonRelease-1>", lambda e: donate.open_page())
         ttk.Button(btns, text=_T("Отмена"), command=self.close).pack(side="right")
@@ -1284,6 +1330,9 @@ class App:
         self.errors: list[str] = []
         self.root = tk.Tk()
         self.root.withdraw()
+        if MAC:
+            from . import macos
+            macos.hide_dock_icon()
         self.root.title(APP_TITLE)
         self.root.report_callback_exception = self._report_tk_error
         icon = write_icon_file()
@@ -1510,7 +1559,10 @@ class App:
 
     # --- tray ---
     def _build_tray(self):
-        import pystray
+        if MAC:
+            from . import mac_tray as pystray
+        else:
+            import pystray
         item = pystray.MenuItem
         menu = pystray.Menu(
             item(lambda i: _T("Остановить запись") if self.controller.state == "recording" else _T("Записать"),
@@ -1543,6 +1595,14 @@ class App:
             self.status.show_message("error", _T("{e}. Действуют клавиши по умолчанию.", e=e))
 
     def start(self) -> None:
+        if MAC:              # paste, reading replies and hotkeys need «Accessibility»: macOS asks once
+            try:
+                from . import mac_uia
+                if not mac_uia.is_trusted():
+                    mac_uia.is_trusted(prompt=True)
+                    self.root.after(ACCESS_POLL_MS, self._restart_when_trusted)
+            except Exception:
+                log.exception("Accessibility permission not requested")
         self.tray = self._build_tray()
         self.tray.run_detached()
         self._register_hotkeys()
@@ -1561,6 +1621,8 @@ class App:
         Not while an offer is on screen or an update is being downloaded."""
         import time
         from . import updater
+        if MAC:              # releases carry only the Windows installer: no automatic updates on macOS yet
+            return
         self.root.after(updater.CHECK_TICK_MS, self._auto_update_check)
         if not self.controller.settings.update_check or self._updating:
             return
@@ -1608,6 +1670,8 @@ class App:
         """Look for a newer release in the background. report(text, ok) — for «Проверить сейчас» in Settings
         (then a skipped version is offered too); without it the check is silent unless there is an update."""
         from . import __version__, updater
+        if MAC:              # releases carry only the Windows installer
+            return
 
         def work():
             try:
@@ -1685,6 +1749,16 @@ class App:
         self.start()
         self.root.after(donate.CHECK_DELAY_MS, self._donate_tick)    # not in selftest: it saves settings
         self.root.mainloop()
+
+    def _restart_when_trusted(self) -> None:
+        """macOS: until the program is started again after «Accessibility» is granted, Claude's window shows it only
+        its frame. Restart by itself once the permission is there."""
+        from . import mac_uia
+        if mac_uia.is_trusted():
+            log.info("Accessibility granted: restarting")
+            self.restart()
+        else:
+            self.root.after(ACCESS_POLL_MS, self._restart_when_trusted)
 
     def restart(self) -> None:
         """Close and start again (main() starts the new copy once this one has let go of its single-instance
@@ -1766,6 +1840,9 @@ def _setup_logging() -> None:
 
 
 def _single_instance() -> bool:
+    if MAC:
+        from . import macos
+        return macos.single_instance(APP_DIR)
     import ctypes
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -1777,6 +1854,16 @@ def _start_again() -> None:
     """Start a new copy of the program after this one lets go of its single-instance lock."""
     import ctypes
     import subprocess
+    if MAC:
+        from . import macos
+        macos.release_instance()
+        target, args, cwd = autostart.launch_command()
+        if autostart.is_frozen():   # through LaunchServices: the new copy is the app itself, not our child
+            bundle = Path(target).resolve().parents[2]
+            subprocess.Popen(["/usr/bin/open", "-n", str(bundle)], close_fds=True, start_new_session=True)
+            return
+        subprocess.Popen([str(target)] + args.split(), cwd=str(cwd), close_fds=True, start_new_session=True)
+        return
     if getattr(App, "_mutex", None):
         ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(App._mutex))
         App._mutex = None
@@ -1786,6 +1873,8 @@ def _start_again() -> None:
 
 
 def _enable_dpi_awareness() -> None:
+    if MAC:
+        return
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -1794,6 +1883,10 @@ def _enable_dpi_awareness() -> None:
 
 
 def _message_box(text: str) -> None:
+    if MAC:
+        from . import macos
+        macos.message_box(text, APP_TITLE)
+        return
     try:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, APP_TITLE, 0x40)
@@ -1828,6 +1921,13 @@ def _run_bundled_pip(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     import argparse
     argv = sys.argv[1:] if argv is None else argv
+    if MAC:                  # the .app has no system certificates for Python's own SSL: use certifi's
+        try:
+            import os
+            import certifi
+            os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+        except Exception:
+            pass
     if argv[:1] == ["--pip"]:
         return _run_bundled_pip(argv[1:])
     if argv[:1] == ["--check-uia"]:      # diagnostics: what the program sees in Claude, and the voice

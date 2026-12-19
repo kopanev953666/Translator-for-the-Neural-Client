@@ -9,6 +9,7 @@ from .i18n import _T
 
 import ctypes
 import ntpath
+import sys
 import threading
 import time
 from ctypes import wintypes
@@ -318,3 +319,61 @@ def insert_text(text: str, target: str = "claude", restore_clipboard: bool = Tru
             except Exception:
                 pass
         _schedule(RESTORE_DELAY, restore)
+
+
+# ---------------------------------------------------------------- macOS
+# The same steps on macOS: the pasteboard, Claude found by its bundle id (a pid instead of a window handle),
+# activation through the Accessibility API, Cmd+V. Never Enter.
+
+if sys.platform == "darwin":
+    from . import macos as _mac
+
+    MSG_NO_ACCESS = _T("Нет разрешения «Универсальный доступ» — включите программу в Системных настройках › Конфиденциальность и безопасность › Универсальный доступ. Перевод в буфере обмена")
+
+    def find_claude_window() -> int | None:      # noqa: F811 — the macOS version
+        return _mac.claude_pid()
+
+    def get_clipboard_text() -> str | None:      # noqa: F811
+        return _mac.get_clipboard_text()
+
+    def set_clipboard_text(text: str) -> None:   # noqa: F811
+        _mac.set_clipboard_text(text)
+
+    def _focus_prompt(pid: int) -> str:          # noqa: F811
+        return _mac.focus_prompt(pid)
+
+    def focus_window(pid: int) -> bool:                                                 # noqa: F811
+        """macOS: the "window" is an app (process id); bring it to the front."""
+        return bool(pid) and _mac.activate(int(pid))
+
+    def insert_text(text: str, target: str = "claude", restore_clipboard: bool = True,   # noqa: F811
+                    active_pid: int | None = None) -> None:
+        from . import mac_uia
+        if not mac_uia.is_trusted():
+            set_clipboard_text(text)
+            raise InsertError(MSG_NO_ACCESS)
+        previous = get_clipboard_text() if restore_clipboard else None
+        set_clipboard_text(text)
+        pid = find_claude_window() if target != "active" else active_pid
+        if target != "active" and pid is None:
+            raise InsertError(MSG_NO_CLAUDE)
+        _mac.wait_modifiers_released(MODIFIER_WAIT)
+        if pid is not None:
+            if not _mac.activate(pid):
+                raise InsertError(_T("Не удалось переключиться на Claude Desktop — перевод в буфере обмена"))
+            _sleep(FOCUS_DELAY)
+            if target != "active":
+                try:
+                    _focus_prompt(pid)
+                except Exception:
+                    pass
+        _mac.send_paste()       # paste only, never Enter
+
+        if restore_clipboard and previous is not None:
+            def restore() -> None:
+                try:
+                    if get_clipboard_text() == text:
+                        set_clipboard_text(previous)
+                except Exception:
+                    pass
+            _schedule(RESTORE_DELAY, restore)

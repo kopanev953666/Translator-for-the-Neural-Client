@@ -19,12 +19,16 @@ from .i18n import _T
 
 import logging
 import re
+import os
+import sys
 import time
 from dataclasses import dataclass, field
 
 from .reply_render import MARK_CHECK, MARK_DOING, MARK_DONE, MARK_RADIO, MARK_TODO, card_block
 
 log = logging.getLogger(__name__)
+
+MAC = sys.platform == "darwin"     # macOS: the same rules over the Accessibility API (mac_uia)
 
 COPY_NAMES = ("копировать", "copy")
 STOP_NAMES = ("остановить", "stop", "stop response", "прервать")
@@ -60,6 +64,21 @@ MESSAGES = {
     CLIPBOARD_NOT_TEXT: _T("Буфер обмена занят другой программой или в нём слишком много данных — повторите"),
     FAILED: _T("Не удалось прочитать ответ Claude"),
 }
+NO_ACCESS = "no_access"      # macOS: no «Accessibility» permission — Claude's window shows only its frame
+MESSAGES[NO_ACCESS] = _T("Нет разрешения «Универсальный доступ». Откройте Системные настройки › Конфиденциальность и "
+                         "безопасность › Универсальный доступ. Если программа там уже есть — удалите её кнопкой «−» "
+                         "и добавьте снова кнопкой «+» (после обновления старое разрешение не действует)")
+
+
+def _no_access() -> bool:
+    """macOS without the «Accessibility» permission (also after an update: it belonged to the old build)."""
+    if not MAC:
+        return False
+    try:
+        from . import mac_uia
+        return not mac_uia.is_trusted()
+    except Exception:
+        return False
 
 
 @dataclass
@@ -572,6 +591,8 @@ def _prose_in(s, el, depth: int = 0) -> list[tuple[str, object]]:
 
 def read_unfinished() -> UnfinishedRead:
     """Text of the current turn so far, read from the window without pressing anything. Never raises."""
+    if _no_access():
+        return UnfinishedRead(False, status=NO_ACCESS)
     hwnd = _claude_hwnd()
     if not hwnd:
         return UnfinishedRead(False, status=NO_CLAUDE)
@@ -637,6 +658,13 @@ class _Session:
     """COM + UIAutomation for one call on the current thread."""
 
     def __enter__(self):
+        if MAC:
+            from . import mac_uia
+            self._init = False
+            self.mod = mac_uia.Patterns
+            self.uia = mac_uia.Automation()
+            self.walker = self.uia.ControlViewWalker
+            return self
         import comtypes
         import comtypes.client
         try:
@@ -662,6 +690,8 @@ class _Session:
         return False
 
     def children(self, el) -> list:
+        if MAC:
+            return list(el.children())
         out = []
         ch = self.walker.GetFirstChildElement(el)
         while ch:
@@ -987,6 +1017,8 @@ def turn_state() -> tuple[bool, str]:
 def read_last_reply(count: int = 1) -> ReplyRead:
     """The last finished Claude reply as Markdown (via its Copy button); with count > 1 also the ones before it
     (ReplyRead.texts, oldest first; fewer when fewer are on screen). Never raises."""
+    if _no_access():
+        return ReplyRead(NO_ACCESS)
     hwnd = _claude_hwnd()
     if not hwnd:
         return ReplyRead(NO_CLAUDE)
@@ -1188,12 +1220,20 @@ def _copy_via(button, uia_mod) -> str | None:
     if saved is None:
         return None
     before = _clipboard_seq()
-    pattern = button.GetCurrentPattern(UIA_INVOKE_PATTERN).QueryInterface(uia_mod.IUIAutomationInvokePattern)
-    pattern.Invoke()
-    deadline = time.monotonic() + COPY_WAIT
-    while time.monotonic() < deadline and _clipboard_seq() == before:
+    back = _mac_claude_to_front() if MAC else None
+    try:
+        pattern = button.GetCurrentPattern(UIA_INVOKE_PATTERN).QueryInterface(uia_mod.IUIAutomationInvokePattern)
+        pattern.Invoke()
+        deadline = time.monotonic() + COPY_WAIT
+        while time.monotonic() < deadline and _clipboard_seq() == before:
+            time.sleep(0.05)
         time.sleep(0.05)
-    time.sleep(0.05)
+    finally:
+        if back is not None:
+            back()
+    if MAC and _clipboard_seq() == before:      # Copy did nothing: never take the old clipboard text for the reply
+        log.warning("Copy did not change the clipboard")
+        return ""
     copied = insert.get_clipboard_text() or ""
     if _clipboard_seq() != before and insert.get_clipboard_text() == copied:   # Claude's copy is still there
         try:
@@ -1204,7 +1244,23 @@ def _copy_via(button, uia_mod) -> str | None:
     return copied
 
 
+def _mac_claude_to_front():
+    """macOS: Claude's Copy button writes the clipboard only while Claude's window is in front. Brings it forward
+    for the press; returns what gives the front back to the app that had it (None when Claude was in front)."""
+    from . import macos
+    pid, front = macos.claude_pid(), macos.frontmost_pid()
+    if not pid or front == pid:
+        return None
+    macos.activate(pid)
+    if front == os.getpid():
+        return macos.activate_self
+    return lambda: macos.activate(front) if front else None
+
+
 def _clipboard_seq() -> int:
+    if MAC:
+        from . import macos
+        return macos.clipboard_seq()
     import ctypes
     return int(ctypes.windll.user32.GetClipboardSequenceNumber())
 

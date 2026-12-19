@@ -1,9 +1,13 @@
 sounddevice
 numpy
-keyboard
-pystray
+keyboard; sys_platform == "win32"
+pystray; sys_platform == "win32"
 Pillow
 requests
 SpeechRecognition
-comtypes
+comtypes; sys_platform == "win32"
 edge-tts
+pyobjc-framework-Cocoa; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices; sys_platform == "darwin"
+certifi; sys_platform == "darwin"

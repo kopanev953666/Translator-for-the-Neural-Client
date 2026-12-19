@@ -97,3 +97,42 @@ def set_autostart(enabled: bool, folder: Path | None = None, icon: Path | None =
             lnk.unlink(missing_ok=True)
         except OSError:
             raise VTError(_T("Не удалось убрать программу из автозагрузки")) from None
+
+
+# ---------------------------------------------------------------- macOS: a LaunchAgent instead of a shortcut
+
+if sys.platform == "darwin":
+    import plistlib
+
+    AGENT_LABEL = "org.neuralclient.translator"
+
+    def _agent_path(folder: Path | None = None) -> Path:
+        return (folder or Path.home() / "Library" / "LaunchAgents") / f"{AGENT_LABEL}.plist"
+
+    def launch_command(project_dir: Path = PROJECT_DIR) -> tuple[Path, str, Path]:     # noqa: F811
+        if is_frozen():
+            exe = Path(sys.executable)
+            return exe, "", exe.parent
+        return Path(project_dir) / ".venv" / "bin" / "python", "-m neural_client_translator", Path(project_dir)
+
+    def is_autostart_enabled(folder: Path | None = None) -> bool:                       # noqa: F811
+        return _agent_path(folder).exists()
+
+    def set_autostart(enabled: bool, folder: Path | None = None, icon: Path | None = None,   # noqa: F811
+                      runner=subprocess.run) -> None:
+        path = _agent_path(folder)
+        try:
+            if not enabled:
+                path.unlink(missing_ok=True)
+                return
+            target, args, cwd = launch_command()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "wb") as f:
+                plistlib.dump({"Label": AGENT_LABEL, "ProgramArguments": [str(target)] + args.split(),
+                               "WorkingDirectory": str(cwd), "RunAtLoad": True, "ProcessType": "Interactive"}, f)
+        except OSError:
+            raise VTError(_T("Не удалось убрать программу из автозагрузки") if not enabled
+                          else _T("Не удалось добавить программу в автозагрузку")) from None
+
+    def desktop_dir() -> Path:                                                          # noqa: F811
+        return Path.home() / "Desktop"

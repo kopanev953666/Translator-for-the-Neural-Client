@@ -13,7 +13,10 @@ from ctypes import wintypes
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-APP_DIR: Path = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
+if sys.platform == "darwin":
+    APP_DIR: Path = Path.home() / "Library" / "Application Support" / "NeuralClientTranslator"
+else:
+    APP_DIR = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
 MODELS_DIR: Path = APP_DIR / "models"
 CONFIG_PATH: Path = APP_DIR / "config.json"
 
@@ -176,11 +179,21 @@ def _dpapi(data: bytes, encrypt: bool) -> bytes:
 def protect(plain: str) -> str:
     if not plain:
         return ""
+    if sys.platform == "darwin":          # the key goes to the Keychain; the file keeps only a mark
+        from . import macos
+        if not macos.keychain_set("yandex_api_key", plain):
+            raise OSError("Keychain: key not saved")
+        return macos.KEYCHAIN_MARK + "yandex_api_key"
     return base64.b64encode(_dpapi(plain.encode("utf-8"), encrypt=True)).decode("ascii")
 
 
 def unprotect(blob: str) -> str:
     if not blob:
+        return ""
+    if sys.platform == "darwin":
+        from . import macos
+        if blob.startswith(macos.KEYCHAIN_MARK):
+            return macos.keychain_get(blob[len(macos.KEYCHAIN_MARK):])
         return ""
     try:
         raw = base64.b64decode(blob, validate=True)

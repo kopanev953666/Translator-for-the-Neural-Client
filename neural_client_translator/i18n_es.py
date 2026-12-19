@@ -296,4 +296,9 @@ T: dict[str, str] = {
     "Скачиваю модель Whisper «{model_size}»: {mb} МБ": "Descargando el modelo Whisper «{model_size}»: {mb} MB",
     "Не удалось скачать модель Whisper — проверьте интернет и попробуйте снова": "No se pudo descargar el modelo Whisper — revise internet e inténtelo de nuevo",
     "Вопрос {n} из {total}": "Pregunta {n} de {total}",
+    "Нет разрешения «Универсальный доступ» — включите программу в Системных настройках › Конфиденциальность и безопасность › Универсальный доступ. Перевод в буфере обмена": "Sin permiso de Accesibilidad — active el programa en Ajustes del Sistema › Privacidad y seguridad › Accesibilidad. La traducción está en el portapapeles",
+    "Не удалось добавить программу в автозагрузку": "No se pudo añadir el programa al inicio",
+    "Нет разрешения «Универсальный доступ». Откройте Системные настройки › Конфиденциальность и безопасность › Универсальный доступ. Если программа там уже есть — удалите её кнопкой «−» и добавьте снова кнопкой «+» (после обновления старое разрешение не действует)": "Sin permiso de Accesibilidad. Abra Ajustes del Sistema › Privacidad y seguridad › Accesibilidad. Si el programa ya está ahí, elimínelo con «−» y vuelva a añadirlo con «+» (tras una actualización, el permiso anterior no funciona)",
+    "Хранится в связке ключей macOS": "Se guarda en el llavero de macOS",
+    "Запускать при входе в систему": "Abrir al iniciar sesión",
 }

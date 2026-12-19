@@ -7,8 +7,10 @@ drawn (reply_render): headings, bold, italic, code, lists, quotes, links (open i
 from __future__ import annotations
 
 from .i18n import _T
+from . import fonts
 
 import logging
+import sys
 import time
 from typing import Callable
 
@@ -55,9 +57,9 @@ class ReplyWindow:
         w.overrideredirect(True)
         w.attributes("-topmost", True)
         w.configure(bg=HEAD_BG, highlightthickness=1, highlightbackground="#4a4a4a")
-        body_font = tkfont.Font(family="Segoe UI", size=11)
-        head_font = tkfont.Font(family="Segoe UI", size=10, weight="bold")
-        mono = tkfont.Font(family="Consolas", size=10)
+        body_font = tkfont.Font(family=fonts.UI, size=fonts.size(11))
+        head_font = tkfont.Font(family=fonts.UI, size=fonts.size(10), weight="bold")
+        mono = tkfont.Font(family=fonts.MONO, size=fonts.size(10))
         self._fonts = {}          # (size, bold, italic, mono) -> Font, for combined formatting
         self._links = 0
         self._tables = []         # embedded widgets of the current text (destroyed on new content)
@@ -85,7 +87,7 @@ class ReplyWindow:
             wid.bind("<ButtonPress-1>", self._drag_start)
             wid.bind("<B1-Motion>", self._drag)
 
-        self.footer = tk.Label(w, text="", bg=HEAD_BG, fg=MUTED, font=("Segoe UI", 9), anchor="w",
+        self.footer = tk.Label(w, text="", bg=HEAD_BG, fg=MUTED, font=fonts.ui(9), anchor="w",
                                justify="left")
         self.footer.pack(side="bottom", fill="x", padx=round(12 * k), pady=(round(2 * k), round(4 * k)))
         self._edge(w, "w", width=edge).pack(side="left", fill="y")
@@ -129,7 +131,7 @@ class ReplyWindow:
         for wid in (head, self.title, self.footer, sb, self.text):
             self._wheel_scrolls_text(wid)
 
-        self.grip = tk.Label(w, text="◢", bg=HEAD_BG, fg=MUTED, font=("Segoe UI", 8), cursor=_cursor("se"))
+        self.grip = tk.Label(w, text="◢", bg=HEAD_BG, fg=MUTED, font=fonts.ui(8), cursor=_cursor("se"))
         self.grip.place(relx=1.0, rely=1.0, anchor="se")
         self._bind_resize(self.grip, "se")
 
@@ -187,7 +189,7 @@ class ReplyWindow:
 
     def _button(self, parent, text, cmd):
         import tkinter as tk
-        b = tk.Label(parent, text=text, bg=BTN_BG, fg=FG, font=("Segoe UI", 9), padx=round(10 * self.k),
+        b = tk.Label(parent, text=text, bg=BTN_BG, fg=FG, font=fonts.ui(9), padx=round(10 * self.k),
                      pady=round(3 * self.k), cursor="hand2")
         b.bind("<ButtonRelease-1>", lambda e: cmd())
         b.bind("<Enter>", lambda e: b.config(bg=BTN_HOVER))
@@ -219,7 +221,7 @@ class ReplyWindow:
         key = (size or (10 if mono else 11), bold, italic, mono)
         name = "f_%d_%d_%d_%d" % key
         if key not in self._fonts:
-            self._fonts[key] = tkfont.Font(family="Consolas" if mono else "Segoe UI", size=key[0],
+            self._fonts[key] = tkfont.Font(family=fonts.MONO if mono else fonts.UI, size=fonts.size(key[0]),
                                            weight="bold" if bold else "normal", slant="italic" if italic else "roman")
             self.text.tag_configure(name, font=self._fonts[key])
         return name
@@ -247,7 +249,7 @@ class ReplyWindow:
         for r, row in enumerate(rows):
             for c, cell in enumerate(row):
                 tk.Label(frame, text=cell, bg=HEAD_BG if r == 0 else BG, fg=FG, anchor="nw", justify="left",
-                         font=("Segoe UI", 10, "bold" if r == 0 else "normal"), wraplength=wrap,
+                         font=fonts.ui(10, "bold" if r == 0 else "normal"), wraplength=wrap,
                          padx=round(6 * k), pady=round(3 * k)).grid(row=r, column=c, sticky="nsew", padx=(0, 1),
                                                                    pady=(0, 1))
         for c in range(cols):
@@ -265,10 +267,10 @@ class ReplyWindow:
         pad = dict(padx=round(12 * k), anchor="w")
         tk.Frame(frame, bg=BOX_BG, width=self._inner_width() - round(4 * k), height=1).pack()   # full text width
         if recap:
-            tk.Label(frame, text=recap, bg=BOX_BG, fg=FG, font=("Segoe UI", 10), justify="left", anchor="w",
+            tk.Label(frame, text=recap, bg=BOX_BG, fg=FG, font=fonts.ui(10), justify="left", anchor="w",
                      wraplength=wrap).pack(fill="x", pady=(round(10 * k), round(4 * k)), **pad)
         if ask:
-            tk.Label(frame, text=ask, bg=BOX_BG, fg=FG, font=("Segoe UI", 10, "bold"), justify="left", anchor="w",
+            tk.Label(frame, text=ask, bg=BOX_BG, fg=FG, font=fonts.ui(10, "bold"), justify="left", anchor="w",
                      wraplength=wrap).pack(fill="x", pady=(round(6 * k), round(4 * k)), **pad)
         if options:
             row = tk.Frame(frame, bg=BOX_BG)
@@ -276,7 +278,7 @@ class ReplyWindow:
             for n, label in enumerate(options):
                 first = n == 0
                 tk.Label(row, text=label, bg=FG if first else BTN_BG, fg=BG if first else FG,
-                         font=("Segoe UI", 9), padx=round(10 * k), pady=round(3 * k)).pack(side="left", padx=(0, round(8 * k)))
+                         font=fonts.ui(9), padx=round(10 * k), pady=round(3 * k)).pack(side="left", padx=(0, round(8 * k)))
         tk.Frame(frame, bg=BOX_BG, height=round(10 * k)).pack(fill="x")
         self._wheel_scrolls_text(frame)
         return frame
@@ -292,10 +294,10 @@ class ReplyWindow:
         pad = round(12 * k)
         wrap = outer - 2 * pad
         if caption:
-            tk.Label(frame, text=caption, bg=BOX_BG, fg=MUTED, font=("Segoe UI", 9), anchor="w",
+            tk.Label(frame, text=caption, bg=BOX_BG, fg=MUTED, font=fonts.ui(9), anchor="w",
                      justify="left").pack(fill="x", padx=pad, pady=(round(8 * k), 0))
         if title:
-            tk.Label(frame, text=title, bg=BOX_BG, fg=FG, font=("Segoe UI", 10, "bold"), anchor="w", justify="left",
+            tk.Label(frame, text=title, bg=BOX_BG, fg=FG, font=fonts.ui(10, "bold"), anchor="w", justify="left",
                      wraplength=wrap).pack(fill="x", padx=pad, pady=(round(4 if caption else 10) * k, round(4 * k)))
         answers = any(m in (MARK_CHECK, MARK_RADIO) for m, _t, _n in rows)
         for mark, t, note in rows:
@@ -309,17 +311,17 @@ class ReplyWindow:
                 row.pack(fill="x", padx=pad, pady=(round(2 * k), 0))
                 inner_pad = 0
             if mark or not note:            # a suggested task (title and brief) has no mark, like in Claude
-                tk.Label(row, text=mark or "•", bg=BOX_BG, fg=colour, font=("Segoe UI", 10), width=2,
+                tk.Label(row, text=mark or "•", bg=BOX_BG, fg=colour, font=fonts.ui(10), width=2,
                          anchor="nw").pack(side="left", anchor="n", padx=(inner_pad, 0), pady=inner_pad // 2)
             texts = tk.Frame(row, bg=BOX_BG)
             texts.pack(side="left", fill="x", expand=True, padx=(0, inner_pad), pady=inner_pad // 2)
             text_wrap = wrap - round(30 * k) - 2 * inner_pad
             if t:
                 tk.Label(texts, text=t, bg=BOX_BG, fg=colour, anchor="w", justify="left", wraplength=text_wrap,
-                         font=("Segoe UI", 10, "bold" if note else "normal")).pack(fill="x")
+                         font=fonts.ui(10, "bold" if note else "normal")).pack(fill="x")
             if note:
                 tk.Label(texts, text=note, bg=BOX_BG, fg=MUTED, anchor="w", justify="left", wraplength=text_wrap,
-                         font=("Segoe UI", 9)).pack(fill="x")
+                         font=fonts.ui(9)).pack(fill="x")
         tk.Frame(frame, bg=BOX_BG, height=round(10 * k)).pack(fill="x")
         self._wheel_scrolls_text(frame)
         return frame
@@ -592,6 +594,8 @@ _CURSORS = {"n": "sb_v_double_arrow", "s": "sb_v_double_arrow", "w": "sb_h_doubl
 
 
 def _cursor(edges: str) -> str:
+    if sys.platform == "darwin" and edges in ("nw", "se", "ne", "sw"):   # Tk on macOS has no diagonal cursors
+        return "sizing"
     return _CURSORS.get(edges, "arrow")
 
 
@@ -625,6 +629,10 @@ def wheel_units(delta: int) -> int:
 
 def _make_no_activate(win) -> None:
     """Clicks on the window never take the focus away from Claude's input box."""
+    if sys.platform == "darwin":
+        from . import macos
+        macos.make_no_activate(win)
+        return
     try:
         import ctypes
         win.update_idletasks()

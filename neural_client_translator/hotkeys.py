@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from .i18n import _T
 
+import sys
+
 # action -> (settings field, label in Settings)
 ACTIONS: dict[str, tuple[str, str]] = {
     "record": ("hotkey_record", _T("Запись: начать / закончить")),
@@ -50,6 +52,10 @@ _PRETTY = {"space": _T("Пробел"), "ctrl": "Ctrl", "alt": "Alt", "shift": "
 
 def normalize_hotkey(combo: str) -> str:
     return "+".join(p.strip() for p in (combo or "").lower().split("+") if p.strip())
+
+
+if sys.platform == "darwin":       # the same keys under their Mac names (stored names stay the same)
+    _PRETTY.update({"ctrl": "Control", "alt": "Option", "windows": "Command", "win": "Command"})
 
 
 def pretty_hotkey(combo: str) -> str:
