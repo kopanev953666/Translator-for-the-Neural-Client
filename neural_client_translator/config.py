@@ -13,10 +13,9 @@ from ctypes import wintypes
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-if sys.platform == "darwin":
-    APP_DIR: Path = Path.home() / "Library" / "Application Support" / "NeuralClientTranslator"
-else:
-    APP_DIR = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
+from .paths import app_dir
+
+APP_DIR: Path = app_dir()
 MODELS_DIR: Path = APP_DIR / "models"
 CONFIG_PATH: Path = APP_DIR / "config.json"
 
@@ -69,6 +68,7 @@ class Settings:
     hotkey_bar: str = ""              # show / hide the input bar
     reply_auto: bool = True           # translate every finished Claude turn automatically
     reply_speak_auto: bool = False    # read the translation aloud right away
+    reply_consent: str = ""           # automatic translation sends replies out: "" — not asked yet, "yes", "no"
     tts_engine: str = "neural"        # "neural" (Microsoft neural voices, internet) | "windows" (SAPI, offline)
     tts_voice: str = "female"         # "female" | "male" (neural voice)
     tts_rate: int = 0                 # percent faster than normal (neural voice)
@@ -103,14 +103,73 @@ def _version_tuple(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in m.group(1).split(".")) if m else ()
 
 
+# Allowed values; anything else in config.json falls back to the default (a hand-edited or damaged file).
+CHOICES = {
+    "stt_engine": ("google", "yandex", "whisper"),
+    "whisper_model": ("base", "small", "medium"),
+    "translator": ("auto", "yandex", "free"),
+    "insert_target": ("claude", "active"),
+    "tts_engine": ("neural", "windows"),
+    "tts_voice": ("female", "male"),
+}
+CHOICES["reply_consent"] = ("", "yes", "no")
+
+
+def auto_allowed(s) -> bool:
+    """Replies go to the translator by themselves only when automatic translation is on and the user said yes."""
+    return bool(getattr(s, "reply_auto", False)) and getattr(s, "reply_consent", "yes") == "yes"
+
+
+RANGES = {"max_record_seconds": (5, 3600), "reply_count": (0, 3), "tts_rate": (-50, 100)}
+
+# Why the last load_settings fell back to safe defaults: "" — the file was read (or there was none yet).
+LOAD_PROBLEM = ""
+
+
+def valid_value(name: str, value) -> bool:
+    if name in ("source_lang", "target_lang"):
+        return value in LANGUAGES
+    if name == "ui_lang":
+        return value == "" or value in LANGUAGES
+    if name in CHOICES:
+        return value in CHOICES[name]
+    if name in RANGES:
+        lo, hi = RANGES[name]
+        return lo <= value <= hi
+    return True
+
+
+def _keep_damaged_copy(path: Path) -> None:
+    """Before the program writes defaults over a damaged config.json, keep it next to it."""
+    import shutil
+    import time
+    try:
+        shutil.copy2(path, path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"))
+    except OSError:
+        pass
+
+
 def load_settings(path: Path | None = None) -> Settings:
+    """A missing file is a first start (defaults, automatic reply translation on). A file that cannot be read
+    or is damaged is not: a copy of it is kept, automatic actions stay off, and LOAD_PROBLEM says why."""
+    global LOAD_PROBLEM
+    LOAD_PROBLEM = ""
     path = Path(path) if path is not None else CONFIG_PATH
+    data = None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return Settings()
-    if not isinstance(data, dict):
-        return Settings()
+    except OSError:
+        LOAD_PROBLEM = "unreadable"
+    except ValueError:
+        LOAD_PROBLEM = "damaged"
+    if LOAD_PROBLEM == "" and not isinstance(data, dict):
+        LOAD_PROBLEM = "damaged"
+    if LOAD_PROBLEM:
+        if LOAD_PROBLEM == "damaged":
+            _keep_damaged_copy(path)
+        return Settings(reply_auto=False, reply_speak_auto=False)
 
     defaults = Settings()
     values = {}
@@ -122,15 +181,40 @@ def load_settings(path: Path | None = None) -> Settings:
         value = data[f.name]
         expected = type(getattr(defaults, f.name))
         # bool is a subclass of int: keep types strict in both directions
-        if expected is int and isinstance(value, int) and not isinstance(value, bool):
-            values[f.name] = value
-        elif expected is not int and isinstance(value, expected):
+        if expected is int:
+            ok = isinstance(value, int) and not isinstance(value, bool)
+        else:
+            ok = isinstance(value, expected)
+        if ok and valid_value(f.name, value):
             values[f.name] = value
     # on by default only for new installs: settings saved before this option existed keep it off
     values.setdefault("reply_auto", False)
     enc = data.get(_KEY_ENC_FIELD)
-    values[_KEY_FIELD] = unprotect(enc) if isinstance(enc, str) else ""
+    enc = enc if isinstance(enc, str) else ""
+    plain = unprotect(enc)
+    _remember_key(plain, enc)
+    values[_KEY_FIELD] = plain
     return Settings(**values)
+
+
+# The key as last read or written: (plain, stored form). Saving the same key again reuses the stored form —
+# moving the input bar must not rewrite the Keychain or re-encrypt. A stored key that could not be read
+# (plain "") is kept as it is, never replaced by an empty one.
+_key_store: tuple[str, str] = ("", "")
+
+
+def _remember_key(plain: str, stored: str) -> None:
+    global _key_store
+    _key_store = (plain, stored)
+
+
+def _stored_key(plain: str) -> str:
+    known_plain, known_stored = _key_store
+    if known_stored and plain == known_plain:
+        return known_stored                  # unchanged (or unreadable and not retyped): as it was
+    stored = protect(plain)
+    _remember_key(plain, stored)
+    return stored
 
 
 def save_settings(s: Settings, path: Path | None = None) -> None:
@@ -138,10 +222,19 @@ def save_settings(s: Settings, path: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = asdict(s)
     key = data.pop(_KEY_FIELD, "")
-    data[_KEY_ENC_FIELD] = protect(key)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    data[_KEY_ENC_FIELD] = _stored_key(key)
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(tmp, path)          # the old file stays whole until the new one is complete
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # --- DPAPI (CryptProtectData / CryptUnprotectData) via ctypes ---

@@ -250,3 +250,14 @@ def render(md: str) -> list[Item]:
     while out and out[-1][0] == "text" and out[-1][1] == "\n":
         out.pop()
     return out
+
+
+def is_web_link(url: str) -> bool:
+    """A link the translation window may open: an http(s) address with a host. A file path, file://, a custom
+    scheme (which could start a program) is shown as text only."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return False
+    return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)

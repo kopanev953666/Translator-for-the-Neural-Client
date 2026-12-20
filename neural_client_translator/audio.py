@@ -22,9 +22,14 @@ def duration_seconds(pcm: bytes, sample_rate: int = 16000) -> float:
 def is_silent(pcm: bytes, threshold: int = 300, sample_rate: int = 16000) -> bool:
     if duration_seconds(pcm, sample_rate) < MIN_SPEECH_SECONDS:
         return True
-    samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype="<i2").astype(np.float64)
-    rms = float(np.sqrt(np.mean(samples * samples)))
-    return rms < threshold
+    if threshold <= 0:
+        return False                         # rms < 0 is never true
+    n = len(pcm) // 2
+    samples = np.frombuffer(pcm, dtype="<i2", count=n)    # a view: no copy of the recording
+    total = 0
+    for i in range(0, n, 65536):             # rms < threshold  <=>  sum of squares < threshold² · n, in blocks
+        total += int(np.square(samples[i:i + 65536], dtype=np.int64).sum(dtype=np.int64))
+    return total < threshold * threshold * n
 
 
 class Recorder:
@@ -69,12 +74,18 @@ class Recorder:
             self._chunks = []
             self._frames = 0
             self._limit_hit = False
+        stream = None
         try:
             import sounddevice as sd
             stream = sd.InputStream(samplerate=self.sample_rate, channels=1, dtype="int16",
                                     callback=self._callback)
             stream.start()
         except Exception:
+            if stream is not None:          # created but did not start: give the microphone back
+                try:
+                    stream.close()
+                except Exception:
+                    pass
             raise AudioError(MSG_NO_MIC) from None
         self._stream = stream
 

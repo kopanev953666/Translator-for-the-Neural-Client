@@ -11,10 +11,11 @@ if not defined PY (
   where python >nul 2>nul && python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul && set "PY=python"
 )
 
+rem A broken or too old .venv is kept under another name (never deleted) and a new one is made.
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -c "import sys" >nul 2>nul || (
-    echo Окружение .venv повреждено - создаю заново...
-    rmdir /s /q ".venv"
+  ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul || (
+    echo Окружение .venv повреждено или с Python старее 3.11 - сохраняю его рядом ^(.venv-old-...^) и создаю новое...
+    ren ".venv" ".venv-old-%RANDOM%" || goto :fail
   )
 )
 

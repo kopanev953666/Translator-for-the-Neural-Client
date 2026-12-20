@@ -122,28 +122,25 @@ def rate_text(rate: int) -> str:
 
 def split_for_speech(text: str, first: int = FIRST_PIECE, limit: int = PIECE) -> list[str]:
     """Pieces at sentence ends: the first one at most `first` characters, the others at most `limit`.
-    A sentence longer than the limit is cut at spaces."""
-    sentences = []
-    for s in SENTENCE_END.split(text):
-        s = s.strip()
-        if not s:
-            continue
-        while len(s) > limit:
-            cut = s.rfind(" ", 0, limit)
-            cut = cut if cut > 0 else limit
-            sentences.append(s[:cut].strip())
-            s = s[cut:].strip()
-        if s:
-            sentences.append(s)
+    A sentence longer than the room left is cut at a space, or between characters when it has none."""
     pieces: list[str] = []
     cur = ""
-    for s in sentences:
-        cap = first if not pieces else limit
-        if cur and len(cur) + 1 + len(s) > cap:
-            pieces.append(cur)
-            cur = s
-        else:
-            cur = f"{cur} {s}" if cur else s
+    for s in SENTENCE_END.split(text):
+        s = s.strip()
+        while s:
+            cap = first if not pieces else limit
+            room = cap - (len(cur) + 1 if cur else 0)
+            if len(s) <= room:
+                cur = f"{cur} {s}" if cur else s
+                break
+            if cur:                       # the sentence starts a piece of its own
+                pieces.append(cur)
+                cur = ""
+                continue
+            cut = s.rfind(" ", 0, cap + 1)
+            cut = cut if cut > 0 else cap
+            pieces.append(s[:cut].strip())
+            s = s[cut:].strip()
     if cur:
         pieces.append(cur)
     return pieces
@@ -216,9 +213,12 @@ def synthesize(text: str, voice: str, rate: int, path: str) -> None:
         stream = com.stream().__aiter__()
         with open(path, "wb") as f:
             started = time.monotonic()
+            first_by, done_by = started + MS_FIRST_AUDIO, started + NEURAL_TIMEOUT   # fixed: events never move them
             got = False
             while True:
-                wait = MS_FIRST_AUDIO if not got else max(1.0, NEURAL_TIMEOUT - (time.monotonic() - started))
+                wait = (done_by if got else min(first_by, done_by)) - time.monotonic()
+                if wait <= 0:
+                    raise TimeoutError("voice: no audio in time" if not got else "voice: piece took too long")
                 try:
                     chunk = await asyncio.wait_for(stream.__anext__(), wait)
                 except StopAsyncIteration:
@@ -271,14 +271,14 @@ class OnlineVoice:
                 self.ms(text, voice, rate, path)
                 return
             except Exception as e:
-                log.warning("Microsoft voice did not answer (%s: %s), switching to Google", type(e).__name__, e)
+                log.warning("Microsoft voice did not answer (%s), switching to Google", type(e).__name__)
                 self.ms_down_until = self.clock() + MS_PAUSE
                 self.ms_reason = fresh = voice_failure_reason(e)
         self.on_switch(fresh)
         try:
             self.google(text, lang, path)
         except Exception as e:
-            log.warning("Google voice failed too (%s: %s)", type(e).__name__, e)
+            log.warning("Google voice failed too (%s)", type(e).__name__)
             raise OnlineVoiceError(self.ms_reason or _T("не отвечал"), voice_failure_reason(e)) from e
 
 
@@ -426,7 +426,7 @@ class _NeuralRun:
             try:
                 self.synth(piece, self.voice, self.rate, path)
             except Exception as e:
-                log.warning("neural voice failed on piece %d: %s", i, e)
+                log.warning("neural voice failed on piece %d: %s", i, type(e).__name__)
                 self.error = e
                 self._put(("fail", i))
                 return

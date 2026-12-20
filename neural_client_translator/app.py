@@ -24,7 +24,7 @@ MAC = sys.platform == "darwin"     # macOS: system parts from macos.py / mac_*.p
 
 from . import autostart, donate, i18n, pipeline
 from .audio import Recorder
-from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, load_settings, save_settings
+from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, auto_allowed, load_settings, save_settings
 from .errors import InsertError, VTError
 from .hotkeys import ACTIONS, MODIFIERS, hotkey_conflict, hotkey_map, hotkey_problem, normalize_hotkey, pretty_hotkey
 
@@ -32,6 +32,14 @@ log = logging.getLogger("neural_client_translator")
 
 APP_TITLE = "Translator for the Neural Client"        # one name in every language
 ICON_PATH = APP_DIR / "icon.ico"
+CONSENT_DELAY_MS = 3000
+MSG_CONSENT_TITLE = _T("Автоперевод ответов Claude")
+MSG_CONSENT_BODY = _T("Программа может сама переводить каждый законченный ответ Claude. Для этого текст ответа отправляется выбранному переводчику (Google, MyMemory или Яндекс). Разрешить?")
+MSG_CONSENT_YES = _T("Разрешить")
+MSG_CONSENT_NO = _T("Только по кнопке RU")
+MSG_CONSENT_SETTINGS = _T("Галочка — ваше разрешение отправлять ответы Claude выбранному переводчику. Передумали — поставьте или снимите её и нажмите «Сохранить»")
+MSG_CONSENT_HINT = _T("Пока вы не ответили, ответы сами никуда не отправляются. Изменить можно в Настройках")
+MSG_SETTINGS_DAMAGED = _T("Файл настроек повреждён или не читается — включены настройки по умолчанию, автоперевод выключен. Копия старого файла сохранена рядом с ним")
 MSG_WAIT = _T("Подождите…")
 MSG_UNEXPECTED = _T("Непредвиденная ошибка — подробности в журнале translator.log")
 
@@ -99,6 +107,8 @@ class Controller:
         self._lock = threading.Lock()
         self._state = "idle"
         self._recorder = None
+        self._rec_id = 0           # which recording a late auto-stop belongs to
+        self.closing = False       # set by shutdown(): no new jobs, no pastes, no results
 
     @property
     def state(self) -> str:
@@ -123,10 +133,12 @@ class Controller:
         """dictation=None: the recording is translated and pasted (hotkey). Otherwise the recognised text goes
         to dictation(text) — the input bar puts it into its field."""
         with self._lock:
-            if self._state != "idle":
+            if self._state != "idle" or self.closing:
                 return
+            self._rec_id += 1
+            rid = self._rec_id
             rec = self.recorder_factory(sample_rate=16000, max_seconds=self.settings.max_record_seconds,
-                                        on_autostop=self._on_autostop)
+                                        on_autostop=lambda: self._on_autostop(rid))
             try:
                 rec.start()
             except VTError as e:
@@ -140,12 +152,28 @@ class Controller:
             how = _T("Нажмите {hotkey} ещё раз", hotkey=pretty_hotkey(key)) if key else _T("Выберите «Записать» в меню значка ещё раз")
             self.ui.show_message("progress", _T("Идёт запись… {how}, чтобы закончить", how=how))
 
-    def _on_autostop(self) -> None:
+    def _on_autostop(self, rid: int | None = None) -> None:
+        with self._lock:
+            if rid is not None and rid != self._rec_id:
+                return                 # a late signal from an earlier recording: not this one
         self.stop_recording()
+
+    def shutdown(self) -> None:
+        """Quit or restart: drop the current recording (no recognition, no paste) and refuse new work.
+        Safe to call twice. A request already sent to a service cannot be called back; its result is dropped."""
+        with self._lock:
+            self.closing = True
+            rec, self._recorder = self._recorder, None
+            self._dictation = None
+        if rec is not None:
+            try:
+                rec.stop()
+            except Exception:
+                log.exception("recorder stop on quit failed")
 
     def _take_recording(self):
         with self._lock:
-            if self._state != "recording" or self._recorder is None:
+            if self._state != "recording" or self._recorder is None or self.closing:
                 return None, None
             rec, self._recorder = self._recorder, None
             dictation, self._dictation = self._dictation, None
@@ -180,6 +208,8 @@ class Controller:
     def _dictate(self, pcm: bytes, dictation: Callable[[str], None]) -> None:
         try:
             text = self.recognize_audio(pcm, self.settings)
+            if self.closing:
+                return
             self.ui.show_message("done", _T("Готово — проверьте текст и нажмите Enter"))   # ends «Распознаю…»
             dictation(text)
         except VTError as e:
@@ -196,6 +226,8 @@ class Controller:
         if not text or not text.strip():
             return False
         with self._lock:
+            if self.closing:
+                return False
             if self._state != "idle":
                 busy = True
             else:
@@ -214,6 +246,9 @@ class Controller:
         insert_error: list[str] = []
 
         def ins(text: str, target: str = "claude") -> None:
+            if self.closing:           # the user closed the program meanwhile: paste nothing
+                insert_error.append("closing")
+                return
             try:
                 self.inserter(text, target=target)
             except InsertError as e:   # keep the result: the translation is still shown and in the clipboard
@@ -221,6 +256,8 @@ class Controller:
 
         try:
             r = job(s, ins)
+            if self.closing:
+                return
             self.ui.show_result(r.original, r.translated, r.translator_used,
                                 insert_error[0] if insert_error else None)
             if on_sent is not None and not insert_error:
@@ -240,16 +277,27 @@ class Controller:
         old = self.settings
         if self.hotkeys is not None:
             self.hotkeys.register_map(hotkey_map(new))
+        autostart_changed = False
         try:
             if new.autostart != old.autostart and self.set_autostart is not None:
                 self.set_autostart(new.autostart)
+                autostart_changed = True
             try:
                 self.save(new)
             except OSError:
                 raise VTError(_T("Не удалось сохранить настройки")) from None
         except VTError:
+            # undo the steps already done, last first; the first error is the one the user sees
+            if autostart_changed:
+                try:
+                    self.set_autostart(old.autostart)
+                except Exception:
+                    log.exception("autostart not put back")
             if self.hotkeys is not None:
-                self.hotkeys.register_map(hotkey_map(old))
+                try:
+                    self.hotkeys.register_map(hotkey_map(old))
+                except Exception:
+                    log.exception("hotkeys not put back")
             raise
         self.settings = new
 
@@ -262,8 +310,9 @@ class HotkeyManager:
 
     keyboard 0.13.5 calls a hotkey callback on every KEY_DOWN, including OS auto-repeat while the
     combination is held (and trigger_on_release does not work for non-suppressed hotkeys there).
-    So each combination fires once per physical press: after firing it is ignored until any key
-    is released, and also for HOTKEY_DEBOUNCE seconds against contact bounce.
+    So each combination fires once per physical press: after firing it is ignored until its own main key
+    (the last part, e.g. F8 in ctrl+f8) is released, and also for HOTKEY_DEBOUNCE seconds against contact bounce.
+    Releasing another key while the combination is held does not count.
     """
 
     def __init__(self, on_record: Callable[[], None], on_text: Callable[[], None], backend=None,
@@ -279,6 +328,7 @@ class HotkeyManager:
         self._handles: list = []
         self._release_hook = None
         self._held: set[str] = set()
+        self._scan_codes: dict[str, set[int]] = {}      # main key name -> its scan codes (layout-independent)
         self._last_fire: dict[str, float] = {}
         self._guard_lock = threading.Lock()
         self.current: tuple[str, ...] | None = None
@@ -297,9 +347,30 @@ class HotkeyManager:
             cb()
         return fire
 
-    def _on_key_release(self, _event=None) -> None:
+    def _on_key_release(self, event=None) -> None:
+        name = str(getattr(event, "name", "") or "").lower()
+        scan = getattr(event, "scan_code", None)
         with self._guard_lock:
-            self._held.clear()
+            if event is None:
+                self._held.clear()
+                return
+            for combo in list(self._held):
+                if self._released_main_key(combo, name, scan):
+                    self._held.discard(combo)
+
+    def _released_main_key(self, combo: str, name: str, scan) -> bool:
+        key = combo.split("+")[-1].strip().lower()
+        if name == key:
+            return True
+        if key not in self._scan_codes:
+            try:        # names depend on the keyboard layout (Т/T); scan codes do not
+                self._scan_codes[key] = {int(c) for c in self._kb().key_to_scan_codes(key)}
+            except Exception:
+                self._scan_codes[key] = set()
+        codes = self._scan_codes[key]
+        if not codes:
+            return True             # cannot tell which key it was: any release frees it, as before
+        return scan is not None and int(scan) in codes
 
     def _kb(self):
         if self._backend is None and MAC:
@@ -734,8 +805,12 @@ class DonateWindow:
     """The one-time reminder about donations, bottom-right. «✕» closes it; like the other messages it goes
     away after WELCOME_MS and waits while the mouse is over it."""
 
-    def __init__(self, root, on_support: Callable[[], None], on_never: Callable[[], None]):
+    def __init__(self, root, on_support: Callable[[], None], on_never: Callable[[], None],
+                 texts: tuple[str, str, str, str, str] | None = None, auto_hide: bool = True):
         import tkinter as tk
+        title, body, yes, no, hint = texts or (donate.TITLE, donate.BODY, donate.LINK_TEXT, donate.NEVER_TEXT,
+                                               donate.HINT)
+        self.auto_hide = auto_hide
         self.root = root
         w = self.win = tk.Toplevel(root)
         w.withdraw()
@@ -758,22 +833,22 @@ class DonateWindow:
         close.bind("<ButtonRelease-1>", lambda e: self.hide())
         close.bind("<Enter>", lambda e: close.config(fg=FG))
         close.bind("<Leave>", lambda e: close.config(fg=MUTED))
-        tk.Label(head, text=donate.TITLE, font=fonts.ui(11, "bold"), fg=OK, bg=BG, anchor="w",
+        tk.Label(head, text=title, font=fonts.ui(11, "bold"), fg=OK, bg=BG, anchor="w",
                  justify="left", wraplength=wrap - round(24 * k)).pack(side="left", fill="x")
-        tk.Label(w, text=donate.BODY, font=fonts.ui(10), fg=FG, **pad).pack(
+        tk.Label(w, text=body, font=fonts.ui(10), fg=FG, **pad).pack(
             fill="x", padx=side, pady=(0, round(12 * k)))
         buttons = tk.Frame(w, bg=BG)
         buttons.pack(fill="x", padx=side, pady=(0, round(10 * k)))
         for text, cmd, bg, hover, fg, weight in (
-                (donate.LINK_TEXT, on_support, "#8ab4f8", "#aecbfa", "#202124", "bold"),
-                (donate.NEVER_TEXT, on_never, "#3c4043", "#4a4e52", FG, "normal")):
+                (yes, on_support, "#8ab4f8", "#aecbfa", "#202124", "bold"),
+                (no, on_never, "#3c4043", "#4a4e52", FG, "normal")):
             b = tk.Label(buttons, text=text, bg=bg, fg=fg, font=fonts.ui(10, weight),
                          padx=round(14 * k), pady=round(5 * k), cursor="hand2")
             b.pack(side="left", padx=(0, round(8 * k)))
             b.bind("<ButtonRelease-1>", lambda e, cmd=cmd: cmd())
             b.bind("<Enter>", lambda e, b=b, c=hover: b.config(bg=c))
             b.bind("<Leave>", lambda e, b=b, c=bg: b.config(bg=c))
-        tk.Label(w, text=donate.HINT, font=fonts.ui(9), fg=MUTED, **pad).pack(
+        tk.Label(w, text=hint, font=fonts.ui(9), fg=MUTED, **pad).pack(
             fill="x", padx=side, pady=(0, round(12 * k)))
         w.bind("<Enter>", lambda e: self._schedule_hide(None))
         w.bind("<Leave>", lambda e: self._schedule_hide(HOVER_LEAVE_MS) if e.widget is w else None)
@@ -796,7 +871,7 @@ class DonateWindow:
         if self._timer is not None:
             self.root.after_cancel(self._timer)
             self._timer = None
-        if ms and self.visible:
+        if ms and self.visible and self.auto_hide:
             self._timer = self.root.after(ms, self.hide)
 
     def hide(self) -> None:
@@ -878,10 +953,17 @@ class TextWindow:
         # hide BEFORE pasting: the target window has to get the focus back
         self.hide()
         self.win.update()
-        if self.app.controller.submit_text(text):
-            self.text.delete("1.0", "end")
-        else:
+        # the draft stays until the translation is really pasted (a failed paste or a network error keeps it)
+        if not self.app.controller.submit_text(text, on_sent=lambda: self.app.post(self._clear_if, text)):
             self.show()
+
+    def _clear_if(self, sent: str) -> None:
+        """Clear only the text that was sent: if the user typed something else meanwhile, it stays."""
+        try:
+            if self.text.get("1.0", "end-1c") == sent:
+                self.text.delete("1.0", "end")
+        except tk.TclError:
+            pass
 
 
 class HotkeyEditor:
@@ -1127,9 +1209,12 @@ class SettingsWindow:
         self.count_var, count_cb = combo(list(REPLY_COUNTS.values()),
                                          REPLY_COUNTS.get(s.reply_count, REPLY_COUNTS[0]))
         row(_T("Кнопка 💬 переводит"), count_cb, _T("Сколько последних ответов Claude переводить за одно нажатие"))
-        self.reply_auto_var = tk.BooleanVar(value=s.reply_auto)
+        self.reply_auto_var = tk.BooleanVar(value=auto_allowed(s))   # ticked = really on (the user said yes)
         ttk.Checkbutton(f, text=_T("Переводить каждый ответ Claude автоматически"), variable=self.reply_auto_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        self._row += 1
+        ttk.Label(f, text=MSG_CONSENT_SETTINGS, foreground=MUTED, wraplength=520).grid(
+            row=self._row, column=0, columnspan=2, sticky="w", padx=(24, 0))
         self._row += 1
         self.reply_speak_var = tk.BooleanVar(value=s.reply_speak_auto)
         ttk.Checkbutton(f, text=_T("Сразу читать перевод вслух"), variable=self.reply_speak_var).grid(
@@ -1262,6 +1347,7 @@ class SettingsWindow:
             float_button=bool(self.float_var.get()),
             update_check=bool(self.update_var.get()),
             reply_auto=bool(self.reply_auto_var.get()),
+            reply_consent="yes" if self.reply_auto_var.get() else cur.reply_consent,
             reply_speak_auto=bool(self.reply_speak_var.get()),
             tts_engine=voice.split(":")[0],
             tts_voice=voice.split(":")[1],
@@ -1288,6 +1374,8 @@ class SettingsWindow:
             return
         self.app.sync_button()
         self.app.replies.sync_auto()
+        if self.app.controller.settings.reply_consent:
+            self.app.close_consent_question()        # answered here: the question in the corner is not needed
         self.app.status.show_message("info", _T("Настройки сохранены"))
 
     def _check_now(self) -> None:
@@ -1363,6 +1451,7 @@ class App:
         self._reply_window = None
         self._update_window: UpdateWindow | None = None
         self._donate_window: DonateWindow | None = None
+        self._consent_window: DonateWindow | None = None
         self._update = None            # the newer release found on GitHub (updater.Update)
         self._updating = False
         self._last_update_check: float | None = None     # time.time() of the last automatic check
@@ -1485,7 +1574,7 @@ class App:
     def _bar_submit(self, text: str) -> None:
         """Enter in the bar: translate the field and paste it (while recording: stop, add the speech, send)."""
         ctl = self.controller
-        clear = lambda: self.post(self.button.clear)     # only after a real paste
+        clear = lambda: self.post(self.button.clear_if, text)     # only after a real paste, only that text
         if ctl.state == "recording":
             self._focus_paste_target()
             ctl.stop_and_send(text, on_sent=clear)
@@ -1501,6 +1590,8 @@ class App:
         if self.controller.settings.insert_target != "active":
             return
         hwnd = self.button.last_foreground
+        from . import insert
+        insert.set_active_target(hwnd)       # the paste goes only there, even if the user switches meanwhile
         if hwnd:
             try:
                 from .insert import focus_window
@@ -1554,7 +1645,9 @@ class App:
         if self.tray is None:
             return
         try:
-            self.tray.icon = self._images.setdefault(state, make_icon_image(state))
+            if state not in self._images:            # drawn once per state
+                self._images[state] = make_icon_image(state)
+            self.tray.icon = self._images[state]
             self.tray.title = STATE_TITLES.get(state, APP_TITLE)
             self.tray.update_menu()
         except Exception:
@@ -1624,15 +1717,15 @@ class App:
         Not while an offer is on screen or an update is being downloaded."""
         import time
         from . import updater
-        self.root.after(updater.CHECK_TICK_MS, self._auto_update_check)
-        if not self.controller.settings.update_check or self._updating:
-            return
-        if self._update_window is not None and self._update_window.visible:
-            return
         now = time.time()
-        if updater.check_due(self._last_update_check, now):
+        busy = (not self.controller.settings.update_check or self._updating
+                or (self._update_window is not None and self._update_window.visible))
+        if not busy and updater.check_due(self._last_update_check, now):
             self._last_update_check = now
             self.check_updates()
+        delay = (updater.next_tick_ms(self._last_update_check, time.time()) if self.controller.settings.update_check
+                 else updater.CHECK_TICK_MS)      # checks off: just look now and then whether they were turned on
+        self.root.after(delay, self._auto_update_check)
 
     # --- donation reminder ---
     def _donate_tick(self) -> None:
@@ -1660,6 +1753,31 @@ class App:
     def _donate_support(self) -> None:
         donate.open_page()
         self._close_donate_window()
+
+    # --- one question before replies are sent out by themselves ---
+    def _ask_reply_consent(self) -> None:
+        s = self.controller.settings
+        if s.reply_consent or not s.reply_auto or self._consent_window is not None:
+            return
+        self._consent_window = DonateWindow(
+            self.root, on_support=lambda: self._answer_reply_consent(True),
+            on_never=lambda: self._answer_reply_consent(False),
+            texts=(MSG_CONSENT_TITLE, MSG_CONSENT_BODY, MSG_CONSENT_YES, MSG_CONSENT_NO, MSG_CONSENT_HINT),
+            auto_hide=False)         # stays until answered; «✕» — asked again at the next start
+        self._consent_window.show()
+
+    def _answer_reply_consent(self, yes: bool) -> None:
+        s = self.controller.settings
+        new = replace(s, reply_consent="yes") if yes else replace(s, reply_consent="no", reply_auto=False,
+                                                                 reply_speak_auto=False)
+        self._save_quietly(new)
+        self.replies.sync_auto()
+        self.close_consent_question()
+
+    def close_consent_question(self) -> None:
+        if self._consent_window is not None:
+            self._consent_window.destroy()
+            self._consent_window = None
 
     def _close_donate_window(self) -> None:
         if self._donate_window is not None:
@@ -1760,6 +1878,7 @@ class App:
     def run(self) -> None:
         self.start()
         self.root.after(donate.CHECK_DELAY_MS, self._donate_tick)    # not in selftest: it saves settings
+        self.root.after(CONSENT_DELAY_MS, self._ask_reply_consent)
         self.root.mainloop()
 
     def _restart_when_trusted(self) -> None:
@@ -1785,7 +1904,7 @@ class App:
         except Exception:
             pass
         try:
-            self.controller.stop_recording()
+            self.controller.shutdown()       # drop the recording: closing must not translate and paste it
         except Exception:
             pass
         if self.tray is not None:
@@ -1844,7 +1963,8 @@ def _setup_logging() -> None:
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
         h = RotatingFileHandler(APP_DIR / "translator.log", maxBytes=500_000, backupCount=1, encoding="utf-8")
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        from .log_safety import SafeFormatter        # no texts, addresses with ?q=… or keys in the log
+        h.setFormatter(SafeFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
         log.addHandler(h)
         log.setLevel(logging.INFO)
     except OSError:
@@ -2035,6 +2155,10 @@ def main(argv: list[str] | None = None) -> int:
             log.warning("autostart shortcut not refreshed")
     try:
         app = App(settings)
+        from . import config as _config
+        if _config.LOAD_PROBLEM and not args.selftest:
+            log.warning("settings file: %s", _config.LOAD_PROBLEM)
+            app.post(lambda: app.status.show_message("error", MSG_SETTINGS_DAMAGED))
         if args.selftest:
             code = app.selftest()
             print("selftest ok" if code == 0 else f"selftest failed: {app.errors}")

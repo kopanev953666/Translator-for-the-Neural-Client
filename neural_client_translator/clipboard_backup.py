@@ -73,6 +73,9 @@ def save_all() -> list[tuple[int, bytes]] | None:
                 h = u.GetClipboardData(fmt)
                 if h:
                     size = k.GlobalSize(h)
+                    if total + size > MAX_TOTAL:            # checked before copying the block
+                        log.warning("clipboard too large to save (%d bytes)", total + size)
+                        return None
                     p = k.GlobalLock(h) if size else None
                     if p:
                         try:
@@ -80,9 +83,6 @@ def save_all() -> list[tuple[int, bytes]] | None:
                             total += size
                         finally:
                             k.GlobalUnlock(h)
-                    if total > MAX_TOTAL:
-                        log.warning("clipboard too large to save (%d bytes)", total)
-                        return None
             fmt = u.EnumClipboardFormats(fmt)
         return out
     finally:
@@ -93,24 +93,34 @@ def restore_all(saved: list[tuple[int, bytes]]) -> bool:
     if sys.platform == "darwin":
         from . import macos
         return macos.restore_all(saved)
-    """Put the saved formats back (the clipboard is emptied first)."""
+    """Put the saved formats back (the clipboard is emptied first). False when any part failed."""
     u, k = _api()
-    if not _open(u):
-        return False
-    try:
-        u.EmptyClipboard()
-        for fmt, data in saved:
-            h = k.GlobalAlloc(GMEM_MOVEABLE, max(1, len(data)))
-            if not h:
-                continue
-            p = k.GlobalLock(h)
-            if not p:
+    blocks = []                          # memory prepared before the clipboard is emptied
+    for fmt, data in saved:
+        h = k.GlobalAlloc(GMEM_MOVEABLE, max(1, len(data)))
+        p = k.GlobalLock(h) if h else None
+        if not p:
+            if h:
                 k.GlobalFree(h)
-                continue
-            ctypes.memmove(p, data, len(data))
-            k.GlobalUnlock(h)
-            if not u.SetClipboardData(fmt, h):
+            for _f, other in blocks:
+                k.GlobalFree(other)
+            log.warning("clipboard restore: no memory for format %d", fmt)
+            return False
+        ctypes.memmove(p, data, len(data))
+        k.GlobalUnlock(h)
+        blocks.append((fmt, h))
+    if not _open(u):
+        for _f, h in blocks:
+            k.GlobalFree(h)
+        return False
+    ok = True
+    try:
+        if not u.EmptyClipboard():
+            ok = False
+        for fmt, h in blocks:
+            if not ok or not u.SetClipboardData(fmt, h):
                 k.GlobalFree(h)          # the clipboard did not take it: ours to free
-        return True
+                ok = False
+        return ok
     finally:
         u.CloseClipboard()

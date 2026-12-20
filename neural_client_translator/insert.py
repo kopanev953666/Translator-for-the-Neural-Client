@@ -8,7 +8,9 @@ from __future__ import annotations
 from .i18n import _T
 
 import ctypes
+import logging
 import ntpath
+import os
 import sys
 import threading
 import time
@@ -16,6 +18,8 @@ from ctypes import wintypes
 from typing import Callable
 
 from .errors import InsertError
+
+log = logging.getLogger(__name__)
 
 MSG_NO_CLAUDE = _T("Claude Desktop не найден — перевод в буфере обмена")
 MSG_CLIPBOARD_BUSY = _T("Буфер обмена занят другой программой — попробуйте ещё раз")
@@ -122,6 +126,9 @@ class _WinApi:
     def get_owner(self, hwnd: int) -> int:
         return int(self.user32.GetWindow(hwnd, self.GW_OWNER) or 0)
 
+    def ex_style(self, hwnd: int) -> int:
+        return int(self.user32.GetWindowLongW(hwnd, -20)) & 0xFFFFFFFF      # GWL_EXSTYLE
+
     def get_pid(self, hwnd: int) -> int:
         pid = wintypes.DWORD(0)
         self.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -166,6 +173,17 @@ class _WinApi:
         return int(self.user32.GetForegroundWindow() or 0)
 
     # --- clipboard ---
+    def clipboard_seq(self) -> int:
+        return int(self.user32.GetClipboardSequenceNumber())
+
+    def save_all(self):
+        from . import clipboard_backup
+        return clipboard_backup.save_all()
+
+    def restore_all(self, saved) -> bool:
+        from . import clipboard_backup
+        return clipboard_backup.restore_all(saved)
+
     def open_clipboard(self) -> bool:
         return bool(self.user32.OpenClipboard(None))
 
@@ -173,7 +191,8 @@ class _WinApi:
         self.user32.CloseClipboard()
 
     def empty_clipboard(self) -> None:
-        self.user32.EmptyClipboard()
+        if self.user32.EmptyClipboard() == 0:
+            raise InsertError(MSG_CLIPBOARD_BUSY)
 
     def get_unicode(self) -> str | None:
         h = self.user32.GetClipboardData(self.CF_UNICODETEXT)
@@ -207,6 +226,10 @@ class _WinApi:
 _api = _WinApi()
 
 
+# WS_EX_TRANSPARENT (clicks go through) | WS_EX_NOACTIVATE (never takes the keyboard): an overlay, not Claude's window
+OVERLAY_STYLES = 0x00000020 | 0x08000000
+
+
 def find_claude_window() -> int | None:
     best: tuple[int, int] | None = None   # (area, hwnd)
     exe_cache: dict[int, str] = {}
@@ -215,6 +238,8 @@ def find_claude_window() -> int | None:
             continue
         if not _api.get_title(hwnd):
             continue
+        if _api.ex_style(hwnd) & OVERLAY_STYLES:
+            continue     # e.g. the full-screen frame Claude draws while it controls the computer: no input there
         pid = _api.get_pid(hwnd)
         if pid not in exe_cache:
             exe_cache[pid] = _api.process_image(pid) or ""
@@ -269,17 +294,126 @@ def set_clipboard_text(text: str) -> None:
         _api.close_clipboard()
 
 
-def _wait_modifiers_released(keyboard) -> None:
-    """Otherwise Claude would receive Ctrl+Alt+V while the hotkey is still held."""
+MSG_KEYS_HELD = _T("Отпустите клавиши Ctrl, Alt, Shift — перевод в буфере обмена, вставьте его сами")
+MSG_NO_PROMPT = _T("Поле ввода Claude не найдено — перевод в буфере обмена, вставьте его сами")
+MSG_TARGET_CHANGED = _T("Окно для вставки сменилось — перевод в буфере обмена, вставьте его сами")
+
+# "Paste into the active window" from the input bar: the window the user was in when they pressed Enter.
+# Set by the app before the job starts; the paste goes only there (None: whatever window is in front).
+_active_target: int | None = None
+
+
+def set_active_target(window: int | None) -> None:
+    global _active_target
+    _active_target = int(window) if window else None
+
+
+def take_active_target() -> int | None:
+    """The target set for this paste, once: a later paste from a hotkey must not reuse it."""
+    global _active_target
+    window, _active_target = _active_target, None
+    return window
+
+
+def _wait_modifiers_released(keyboard) -> bool:
+    """Otherwise Claude would receive Ctrl+Alt+V while the hotkey is still held. False: still held (or the
+    keyboard state could not be read) after MODIFIER_WAIT — the paste must not go out then."""
     deadline = time.monotonic() + MODIFIER_WAIT
-    while time.monotonic() < deadline:
+    while True:
         try:
             held = any(keyboard.is_pressed(k) for k in MODIFIERS)
         except Exception:
-            return
+            return False
         if not held:
-            return
+            return True
+        if time.monotonic() >= deadline:
+            return False
         _sleep(0.03)
+
+
+def _own_window_in_front() -> bool:
+    try:
+        fg = _api.get_foreground()
+        return bool(fg) and _api.get_pid(fg) == os.getpid()
+    except Exception:
+        return False
+
+
+# --- the clipboard around a paste: everything on it (text, pictures, files) is put back afterwards ---
+_restore_lock = threading.Lock()
+_pending: dict | None = None      # the restore scheduled after the last paste: saved content, clipboard number
+_restore_gen = 0
+
+
+def _clip_seq() -> int:
+    return _api.clipboard_seq()
+
+
+def _clip_save():
+    return _api.save_all()
+
+
+def _clip_restore(saved) -> bool:
+    return _api.restore_all(saved)
+
+
+def _snapshot_before_paste():
+    """What the clipboard held before our paste. If the restore after an earlier paste is still waiting and our
+    translation is still on the clipboard, the user's content is the one that restore keeps — not our text."""
+    global _pending
+    with _restore_lock:
+        pending, _pending = _pending, None
+    try:
+        if pending is not None and _clip_seq() == pending["seq"]:
+            return pending["saved"]
+        return _clip_save()
+    except Exception:
+        log.exception("clipboard not saved")
+        return None
+
+
+def _schedule_restore_from(saved, seq: int) -> None:
+    """seq: the clipboard number right after the translation was put on it. After RESTORE_DELAY the saved
+    content comes back — only if nobody copied anything since (a new copy of the user always wins)."""
+    global _pending, _restore_gen
+    if saved is None:
+        return
+    with _restore_lock:
+        _restore_gen += 1
+        gen = _restore_gen
+        _pending = {"saved": saved, "seq": seq, "gen": gen}
+
+    def restore() -> None:
+        global _pending
+        with _restore_lock:
+            mine = _pending
+            if mine is None or mine["gen"] != gen:
+                return                       # a later paste took over this restore
+            _pending = None
+        try:
+            if _clip_seq() == mine["seq"] and not _clip_restore(mine["saved"]):
+                log.warning("previous clipboard content not restored")
+        except Exception:
+            log.exception("previous clipboard content not restored")
+    _schedule(RESTORE_DELAY, restore)
+
+
+def _prompt_missing(window: int) -> bool:
+    """Puts the focus into Claude's message box. True only when Claude surely has none; when the check itself
+    fails (no UI Automation), the paste goes ahead as before."""
+    tries = 3 if sys.platform == "darwin" else 1      # Windows: prompt_focus already waits for the page
+    for attempt in range(tries):
+        try:
+            result = _focus_prompt(window)
+        except Exception:
+            log.exception("prompt focus failed")
+            return False
+        if result not in ("not_found", "not found"):
+            return False
+        if attempt < tries - 1:
+            _sleep(0.3)                        # the page may still be drawing after the switch
+    log.info("paste refused: Claude's message box not found")
+    return True
 
 
 def _focus_prompt(hwnd: int) -> str:
@@ -291,34 +425,35 @@ def _focus_prompt(hwnd: int) -> str:
 def insert_text(text: str, target: str = "claude", restore_clipboard: bool = True) -> None:
     import keyboard
 
-    previous = get_clipboard_text() if restore_clipboard else None
+    previous = _snapshot_before_paste() if restore_clipboard else None
     set_clipboard_text(text)
+    seq_after = _clip_seq()
 
     if target != "active":
         hwnd = find_claude_window()
         if hwnd is None:
             raise InsertError(MSG_NO_CLAUDE)
-        _wait_modifiers_released(keyboard)
+        if not _wait_modifiers_released(keyboard):
+            raise InsertError(MSG_KEYS_HELD)
         if not focus_window(hwnd):
             raise InsertError(_T("Не удалось переключиться на Claude Desktop — перевод в буфере обмена"))
         _sleep(FOCUS_DELAY)
-        try:
-            _focus_prompt(hwnd)       # focus may sit in the file tree or terminal; never fails the paste
-        except Exception:
-            pass
+        if _prompt_missing(hwnd):     # Claude shows no message box (settings, a hidden page): nowhere to paste
+            raise InsertError(MSG_NO_PROMPT)
     else:
-        _wait_modifiers_released(keyboard)
+        hwnd = take_active_target()
+        if not _wait_modifiers_released(keyboard):
+            raise InsertError(MSG_KEYS_HELD)
+        if not hwnd and _own_window_in_front():
+            raise InsertError(MSG_TARGET_CHANGED)       # only our own window is in front: nowhere to paste
+    if hwnd and _api.get_foreground() != hwnd:     # the user switched windows meanwhile: never paste elsewhere
+        log.info("paste refused: another window is in front")
+        raise InsertError(MSG_TARGET_CHANGED)
 
     keyboard.send("ctrl+v")   # paste only, never Enter
 
     if restore_clipboard and previous is not None:
-        def restore() -> None:
-            try:
-                if get_clipboard_text() == text:   # the user has not copied anything new
-                    set_clipboard_text(previous)
-            except Exception:
-                pass
-        _schedule(RESTORE_DELAY, restore)
+        _schedule_restore_from(previous, seq_after)
 
 
 # ---------------------------------------------------------------- macOS
@@ -337,7 +472,17 @@ if sys.platform == "darwin":
         return _mac.get_clipboard_text()
 
     def set_clipboard_text(text: str) -> None:   # noqa: F811
-        _mac.set_clipboard_text(text)
+        if not _mac.set_clipboard_text(text):
+            raise InsertError(MSG_CLIPBOARD_BUSY)
+
+    def _clip_seq() -> int:                       # noqa: F811
+        return _mac.clipboard_seq()
+
+    def _clip_save():                             # noqa: F811
+        return _mac.save_all()
+
+    def _clip_restore(saved) -> bool:             # noqa: F811
+        return _mac.restore_all(saved)
 
     def _focus_prompt(pid: int) -> str:          # noqa: F811
         return _mac.focus_prompt(pid)
@@ -352,28 +497,27 @@ if sys.platform == "darwin":
         if not mac_uia.is_trusted():
             set_clipboard_text(text)
             raise InsertError(MSG_NO_ACCESS)
-        previous = get_clipboard_text() if restore_clipboard else None
+        previous = _snapshot_before_paste() if restore_clipboard else None
         set_clipboard_text(text)
-        pid = find_claude_window() if target != "active" else active_pid
+        seq_after = _clip_seq()
+        pid = find_claude_window() if target != "active" else (active_pid or take_active_target())
         if target != "active" and pid is None:
             raise InsertError(MSG_NO_CLAUDE)
-        _mac.wait_modifiers_released(MODIFIER_WAIT)
+        if not _mac.wait_modifiers_released(MODIFIER_WAIT):
+            raise InsertError(MSG_KEYS_HELD)
         if pid is not None:
-            if not _mac.activate(pid):
-                raise InsertError(_T("Не удалось переключиться на Claude Desktop — перевод в буфере обмена"))
-            _sleep(FOCUS_DELAY)
             if target != "active":
-                try:
-                    _focus_prompt(pid)
-                except Exception:
-                    pass
+                if not _mac.activate(pid):
+                    raise InsertError(_T("Не удалось переключиться на Claude Desktop — перевод в буфере обмена"))
+                _sleep(FOCUS_DELAY)
+                if _prompt_missing(pid):
+                    raise InsertError(MSG_NO_PROMPT)
+            if _mac.frontmost_pid() != pid:      # the user switched apps meanwhile: never paste elsewhere
+                log.info("paste refused: another app is in front")
+                raise InsertError(MSG_TARGET_CHANGED)
+        elif _mac.frontmost_pid() == os.getpid():
+            raise InsertError(MSG_TARGET_CHANGED)       # only our own window is in front: nowhere to paste
         _mac.send_paste()       # paste only, never Enter
 
         if restore_clipboard and previous is not None:
-            def restore() -> None:
-                try:
-                    if get_clipboard_text() == text:
-                        set_clipboard_text(previous)
-                except Exception:
-                    pass
-            _schedule(RESTORE_DELAY, restore)
+            _schedule_restore_from(previous, seq_after)

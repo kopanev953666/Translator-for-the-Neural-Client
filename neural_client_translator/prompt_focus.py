@@ -13,6 +13,7 @@ import time
 log = logging.getLogger(__name__)
 
 PROMPT_CLASS = "ProseMirror"
+FRAME_ONLY = 40           # fewer elements than this: Claude exposes only its window frame, not the page
 SEARCH_TIMEOUT = 1.0       # Claude builds its accessibility tree lazily: the first look may find nothing
 SEARCH_RETRY = 0.15
 
@@ -81,6 +82,10 @@ def _focus(hwnd: int, client) -> str:
                 break
             time.sleep(SEARCH_RETRY)
         if idx is None:
+            total = root.FindAll(TREE_SCOPE_DESCENDANTS, uia.CreateTrueCondition()).Length
+            if total < FRAME_ONLY:      # a hidden or covered window shows only its frame: the page is unknown
+                log.info("prompt focus: Claude shows only its frame (%d elements), page not readable", total)
+                return "unavailable"
             log.warning("prompt focus: message box not found among %d fields", len(candidates))
             return "not_found"
         el, info = elements[idx], candidates[idx]

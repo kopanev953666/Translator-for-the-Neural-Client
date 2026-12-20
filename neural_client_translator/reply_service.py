@@ -9,6 +9,8 @@ UI calls go through `post(fn, *args)` (Tk main thread); network and UI Automatio
 
 from __future__ import annotations
 
+from .config import auto_allowed
+from .translate import engine_name
 from .i18n import _T
 
 import logging
@@ -65,13 +67,67 @@ MSG_QUESTION = _T("Claude задаёт вопрос и ждёт ответа —
 
 
 def split_blocks(markdown: str) -> list[str]:
-    return [b for b in (markdown or "").split("\n\n") if b.strip()]
+    """Paragraphs, each translated once. A fenced code block (also one Claude has not closed yet) stays one
+    block even with empty lines inside: code is never sent to the translator."""
+    from .reply_translate import split_blocks as fenced
+    out: list[str] = []
+    for kind, text in fenced(markdown or ""):
+        if kind == "code":
+            out.append(text)
+        else:
+            out.extend(b.strip("\n") for b in text.split("\n\n") if b.strip())
+    return out
 
 
 MSG_TRANSLATING = _T("Перевожу…")
 MSG_EMPTY_CLIPBOARD = _T("В буфере обмена нет текста. Выделите текст, нажмите Ctrl+C, затем {hotkey}")
 MSG_BUSY = _T("Перевод уже идёт — подождите")
 
+
+
+def share_limit(lengths: list[int], total: int) -> list[int]:
+    """How many characters of each reply to translate: all of them when everything fits; otherwise the short ones
+    whole and the rest shared out, the newest (last) reply getting what is left over."""
+    if sum(lengths) <= total:
+        return list(lengths)
+    out = [0] * len(lengths)
+    left, rest = total, sorted(range(len(lengths)), key=lambda i: lengths[i])
+    while rest:
+        fair = left // len(rest)
+        i = rest[0]
+        if lengths[i] <= fair:              # fits in its fair share: whole
+            out[i] = lengths[i]
+            left -= lengths[i]
+            rest.pop(0)
+            continue
+        for j in rest:                      # all the others are longer than a fair share
+            out[j] = fair
+        out[max(rest)] += left - fair * len(rest)      # the remainder to the newest of them
+        break
+    return out
+
+
+class _Tracked:
+    """Remembers which services really translated the pieces of one reply, in the order they were used."""
+
+    def __init__(self, translator):
+        self._t = translator
+        self.engines: list[str] = []
+
+    def __getattr__(self, name):
+        return getattr(self._t, name)
+
+    def translate(self, text: str, source: str, target: str) -> str:
+        out = self._t.translate(text, source, target)
+        name = engine_name(self._t)
+        if name and name not in self.engines:
+            self.engines.append(name)
+        return out
+
+
+def _send(translator, text: str, src: str, dst: str) -> str:
+    """Same language on both sides: nothing to translate, nothing leaves the computer."""
+    return text if src == dst else translator.translate(text, src, dst)
 
 class ReplyService:
     def __init__(self, *, get_settings: Callable, post: Callable, window_getter: Callable,
@@ -89,16 +145,18 @@ class ReplyService:
         self._partial_cache: dict[tuple[str, str, str], str] = {}   # paragraphs already translated
 
     # --- entry points (any thread) ---
-    def translate_last_reply(self, auto: bool = False) -> None:
-        self._start(lambda: self._last_reply_job(auto))
+    def translate_last_reply(self, auto: bool = False) -> bool:
+        """False when another translation is running (auto mode then tries again on the next look)."""
+        return self._start(lambda: self._last_reply_job(auto), quiet=auto)
 
     def translate_clipboard(self) -> None:
         self._start(self._clipboard_job)
 
-    def _start(self, job: Callable[[], None]) -> None:
+    def _start(self, job: Callable[[], None], quiet: bool = False) -> bool:
         if not self._busy.acquire(blocking=False):
-            self.post(lambda: self.window().show_message(MSG_BUSY))
-            return
+            if not quiet:            # an automatic attempt never covers the result on screen with «busy»
+                self.post(lambda: self.window().show_message(MSG_BUSY))
+            return False
 
         def run():
             try:
@@ -109,6 +167,7 @@ class ReplyService:
             finally:
                 self._busy.release()
         threading.Thread(target=run, name="reply-translate", daemon=True).start()
+        return True
 
     # --- jobs (worker thread) ---
     def _last_reply_job(self, auto: bool) -> None:
@@ -127,7 +186,7 @@ class ReplyService:
         if part.status != reply_reader.OK or not part.running or not part.text.strip():
             return False
         s = self.get_settings()
-        translator = self.make_translator(s)
+        translator = _Tracked(self.make_translator(s))
         src, dst = s.target_lang, s.source_lang
         self.post(lambda: self.window().show_message(MSG_TRANSLATING))
         out = []
@@ -135,7 +194,7 @@ class ReplyService:
             for block in split_blocks(part.text[:MAX_CHARS]):
                 key = (src, dst, block)
                 if key not in self._partial_cache:
-                    tr = lambda x: translator.translate(x, src, dst)
+                    tr = lambda x: _send(translator, x, src, dst)
                     self._partial_cache[key] = translate_card(block, tr) if is_card(block) \
                         else translate_markdown(block, tr)
                 out.append(self._partial_cache[key])
@@ -148,7 +207,7 @@ class ReplyService:
         note = MSG_QUESTION if getattr(part, "question", False) else MSG_PARTIAL
         footer = " · ".join(x for x in (note, _T("Переводчик: {used}", used=used) if used else "") if x)
         result = "\n\n".join(out)
-        self.post(lambda: self.window().show_translation(result, footer))
+        self.post(lambda: self.window().show_translation(result, footer, engines=translator.engines))
         return True
 
     def _finished_reply_job(self, auto: bool) -> None:
@@ -186,15 +245,16 @@ class ReplyService:
         s = self.get_settings()
         if not auto:
             self.post(lambda: self.window().show_message(MSG_TRANSLATING))
-        limit = MAX_CHARS // len(texts)
-        cut = any(len(t) > limit for t in texts)
-        translator = self.make_translator(s)       # a fresh instance: last_used stays per request
+        limits = share_limit([len(t) for t in texts], MAX_CHARS)
+        cut = [n < len(t) for n, t in zip(limits, texts)]
+        limit = min((n for n, c in zip(limits, cut) if c), default=MAX_CHARS)
+        translator = _Tracked(self.make_translator(s))   # a fresh instance: last_used stays per request
         src, dst = s.target_lang, s.source_lang    # the reply is in the language we translate into
         try:
-            tr = lambda x: translate_markdown(x, lambda y: translator.translate(y, src, dst)) if x.strip() else x
-            result = titled([tr(t[:limit]) for t in texts], previous)
+            tr = lambda x: translate_markdown(x, lambda y: _send(translator, y, src, dst)) if x.strip() else x
+            result = titled([tr(t[:n]) for t, n in zip(texts, limits)], previous)
             for card in cards:                        # suggested tasks under the newest reply
-                result += "\n\n" + translate_card(card, lambda y: translator.translate(y, src, dst))
+                result += "\n\n" + translate_card(card, lambda y: _send(translator, y, src, dst))
             if box is not None:
                 result += "\n\n" + box_markdown(tr(box.recap), tr(box.ask), [tr(o) for o in box.options])
         except VTError as e:
@@ -202,15 +262,17 @@ class ReplyService:
             return
         used = getattr(translator, "last_used", "") or getattr(translator, "name", "")
         footer = _T("Переводчик: {used}", used=used) if used else ""
-        if cut:
+        if any(cut):
             footer += _T(" · показаны первые {limit} символов", limit=limit) + (_T(" каждого ответа") if len(texts) > 1 else "")
         if note:
             footer = f"{note} · {footer}" if footer else note
         speak = bool(getattr(s, "reply_speak_auto", False))
 
         def show():
+            if auto and not auto_allowed(self.get_settings()):
+                return               # automatic translation was turned off meanwhile: nothing pops up
             w = self.window()
-            w.show_translation(result, footer)
+            w.show_translation(result, footer, engines=translator.engines)
             if speak:
                 try:
                     w.speak_now()
@@ -224,7 +286,7 @@ class ReplyService:
     # --- auto mode ---
     def sync_auto(self) -> None:
         """Start or stop the watcher to match the reply_auto setting."""
-        on = bool(getattr(self.get_settings(), "reply_auto", False))
+        on = auto_allowed(self.get_settings())
         if on and self._watch_thread is None:
             self._watch_stop = threading.Event()
             self._watch_thread = threading.Thread(target=self._watch, args=(self._watch_stop,),
@@ -246,8 +308,8 @@ class ReplyService:
             except Exception:
                 log.exception("turn state failed")
                 continue
-            if watcher.feed(running, rid):
-                self.translate_last_reply(auto=True)
+            if watcher.feed(running, rid) and not self.translate_last_reply(auto=True):
+                watcher.retry(rid)   # busy with another translation: this reply is not done, try again
 
 
 class TurnWatcher:
@@ -277,7 +339,15 @@ class TurnWatcher:
         self.quiet += 1
         if self.quiet < self.quiet_polls or not reply_id or reply_id == self.done_id:
             return False
+        self._previous_done = self.done_id
         self.done_id = reply_id
         self.seen_running = False
         self.quiet = 0
         return True
+
+    def retry(self, reply_id: str) -> None:
+        """The finished reply could not be started: the next quiet look offers it again."""
+        if self.done_id == reply_id:
+            self.done_id = getattr(self, "_previous_done", "")
+            self.seen_running = True
+            self.quiet = self.quiet_polls - 1

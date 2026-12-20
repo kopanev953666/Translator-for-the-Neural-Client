@@ -61,15 +61,13 @@ def strip_emphasis(line: str) -> str:
 
 
 def protect_inline(line: str, codes: list[str]) -> str:
-    """Replace `code` spans and link addresses by [[N]] markers; N indexes into `codes` (shared across the reply)."""
+    """Replace `code` spans and link addresses by [[N]] markers; N indexes into `codes` (shared across the reply).
+    Text that already looks like a marker ([[0]] written by Claude) is kept the same way, so every marker in the
+    result is ours."""
     def sub(m: re.Match) -> str:
         codes.append(m.group(0))
         return f"[[{len(codes) - 1}]]"
-
-    def sub_url(m: re.Match) -> str:
-        codes.append(m.group(0))
-        return f"[[{len(codes) - 1}]]"
-    return LINK_URL.sub(sub_url, INLINE_CODE.sub(sub, line))
+    return LINK_URL.sub(sub, INLINE_CODE.sub(sub, MARKER.sub(sub, line)))
 
 
 def fix_marks(src: str, done: str) -> str | None:
@@ -114,6 +112,10 @@ def translate_lines(lines: list[str], translate: TranslateFn, limit: int = CHUNK
     its lines are translated one by one."""
     out = list(lines)
     for batch in batch_lines(lines, limit):
+        if len(batch) == 1 and len(lines[batch[0]]) > limit:     # one very long line: by sentences, in parts
+            from .translate import split_keep
+            out[batch[0]] = "".join(translate(p) + ws for p, ws in split_keep(lines[batch[0]], limit))
+            continue
         joined = "\n".join(lines[i] for i in batch)
         result = translate(joined).split("\n")
         if len(result) == len(batch):
@@ -152,6 +154,7 @@ def translate_markdown(md: str, translate: TranslateFn, limit: int = CHUNK) -> s
     """Translate a Markdown reply; `translate(text)` translates plain text (may be called several times)."""
     blocks = split_blocks(md.replace("\r\n", "\n"))
     out: list[str] = []
+    redo = 0                                  # lines translated again, for the whole reply (not per block)
     for kind, text in blocks:
         if kind == "code":
             out.append(text)
@@ -163,7 +166,6 @@ def translate_markdown(md: str, translate: TranslateFn, limit: int = CHUNK) -> s
         bodies = [line[len(p):] for p, line in zip(prefixes, lines)]
         prepared = [protect_inline(body, codes) for body in bodies]
         translated = translate_lines(prepared, translate, limit)
-        redo = 0
         for i, (plain, done) in enumerate(zip(prepared, translated)):
             if done is not plain and redo < MAX_REDO and untranslated(plain, done):
                 redo += 1
@@ -172,8 +174,13 @@ def translate_markdown(md: str, translate: TranslateFn, limit: int = CHUNK) -> s
         for prefix, src, plain, done in zip(prefixes, bodies, prepared, translated):
             fixed = fix_marks(plain, done) if done is not plain else done
             if markers_in(done) != markers_in(plain) or fixed is None:
-                # a marker or a bold mark got lost: translate this line again, code in place, no bold
-                final.append(prefix + (translate(strip_emphasis(src)) if LETTER.search(src) else src))
+                # a marker or a bold mark got lost: translate this line again without bold, code still protected;
+                # if the markers are lost again, the line stays as written (code and addresses are never sent)
+                again = translate(strip_emphasis(plain)) if LETTER.search(MARKER.sub("", plain)) else plain
+                if markers_in(again) == markers_in(plain):
+                    final.append(prefix + restore_inline(again, codes).strip())
+                else:
+                    final.append(prefix + src)
             else:
                 final.append(prefix + restore_inline(fixed, codes).strip())
         out.append("\n".join(final))

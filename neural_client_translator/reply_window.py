@@ -228,9 +228,11 @@ class ReplyWindow:
 
     def _link_tag(self, url: str) -> str:
         import webbrowser
+        from .reply_render import is_web_link
         self._links += 1
         name = f"url{self._links}"
-        self.text.tag_bind(name, "<ButtonRelease-1>", lambda e, u=url: webbrowser.open(u))
+        if is_web_link(url):         # a click opens web pages only, never a file or a program
+            self.text.tag_bind(name, "<ButtonRelease-1>", lambda e, u=url: webbrowser.open(u))
         return name
 
     def _inner_width(self) -> int:
@@ -387,12 +389,14 @@ class ReplyWindow:
 
     def show_message(self, text: str, kind: str = "muted") -> None:
         self.markdown = ""
+        self.title.config(text=window_title())
         self._set_body([("text", text, ("error" if kind == "error" else "muted",), None)])
         self.footer.config(text="")
         self._update_speak_label()
         self.show()
 
-    def show_translation(self, markdown: str, footer: str = "") -> None:
+    def show_translation(self, markdown: str, footer: str = "", engines: list[str] | None = None) -> None:
+        self.title.config(text=window_title(engines))
         if self._speaking():
             self._stop()
             self._speak_started = 0.0
@@ -642,3 +646,9 @@ def _make_no_activate(win) -> None:
         u.SetWindowLongW(hwnd, GWL_EXSTYLE, u.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
     except Exception:
         log.exception("no-activate style not set")
+
+
+def window_title(engines: list[str] | None = None) -> str:
+    """«Перевод ответа Claude» and, when known, the services that translated it: «… · Google»."""
+    title = _T("Перевод ответа Claude")
+    return f"{title} · {', '.join(engines)}" if engines else title

@@ -38,6 +38,15 @@ CHECK_TICK_MS = 30 * 60_000   # how often the program asks "is a check due?" (wa
 def check_due(last: float | None, now: float, every: float = CHECK_EVERY) -> bool:
     """A periodic check is due: never checked yet, `every` seconds have passed, or the clock went back."""
     return last is None or now - last >= every or now < last
+
+
+def next_tick_ms(last: float | None, now: float, every: float = CHECK_EVERY, tick_ms: int = CHECK_TICK_MS) -> int:
+    """When to look again: at the moment the next check is due, but at least every tick_ms (sleep and clock
+    changes are noticed then) and never sooner than a minute (no busy loop while checks are off or waiting)."""
+    if last is None or now < last:
+        return tick_ms
+    due_in = int((last + every - now) * 1000)
+    return max(60_000, min(tick_ms, due_in))
 MAX_SIZE = 300 * 1024 * 1024  # an installer larger than this is not ours
 
 MSG_NO_NETWORK = _T("Не удалось связаться с GitHub — проверьте интернет и повторите позже")
@@ -69,12 +78,20 @@ def is_newer(candidate: str, current: str) -> bool:
     return a + (0,) * (n - len(a)) > b + (0,) * (n - len(b))
 
 
-def is_installer_name(name: str, platform: str = sys.platform) -> bool:
-    """Windows: NeuralClientTranslator-Setup-<version>.exe; macOS: NeuralClientTranslator-<version>-mac.dmg."""
+def is_installer_name(name: str, platform: str = sys.platform, version: str = "") -> bool:
+    """Windows: NeuralClientTranslator-Setup-<version>.exe; macOS: NeuralClientTranslator-<version>-mac.dmg.
+    With `version`, the file must be that release's own."""
     n = name.lower()
+    if version:
+        want = (f"neuralclienttranslator-{version}-mac.dmg" if platform == "darwin"
+                else f"neuralclienttranslator-setup-{version}.exe")
+        return n == want
     if platform == "darwin":
         return n.startswith("neuralclienttranslator-") and n.endswith("-mac.dmg")
     return n.startswith("neuralclienttranslator-setup") and n.endswith(".exe")
+
+
+SHA256 = re.compile(r"sha256:([0-9a-f]{64})")
 
 
 def update_from_release(data: dict, current: str, platform: str = sys.platform) -> Update | None:
@@ -86,13 +103,19 @@ def update_from_release(data: dict, current: str, platform: str = sys.platform) 
     if not is_newer(version, current):
         return None
     for asset in data.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
         name = asset.get("name") or ""
         url = asset.get("browser_download_url") or ""
         size = asset.get("size") or 0
-        if is_installer_name(name, platform) and url.startswith(DOWNLOAD_PREFIXES) and 0 < size <= MAX_SIZE:
-            digest = asset.get("digest") or ""
-            sha = digest.split(":", 1)[1].lower() if digest.lower().startswith("sha256:") else ""
-            return Update(version, url, name, int(size), sha, data.get("html_url") or "")
+        if not (isinstance(name, str) and isinstance(url, str) and isinstance(size, int)):
+            continue
+        if is_installer_name(name, platform, version) and url.startswith(DOWNLOAD_PREFIXES) and 0 < size <= MAX_SIZE:
+            m = SHA256.fullmatch(str(asset.get("digest") or "").strip().lower())
+            if not m:                       # no checksum from GitHub: the file cannot be checked, not offered
+                log.warning("update %s: the installer has no SHA-256 on GitHub", version)
+                return None
+            return Update(version, url, name, int(size), m.group(1), data.get("html_url") or "")
     return None
 
 
@@ -155,7 +178,7 @@ def download(update: Update, progress: Callable[[int], None] | None = None, get:
         log.info("update download failed: %s", type(e).__name__)
         _remove(part)
         raise VTError(MSG_DOWNLOAD) from None
-    if done != update.size or (update.sha256 and sha.hexdigest() != update.sha256):
+    if done != update.size or not update.sha256 or sha.hexdigest() != update.sha256:
         log.warning("update file check failed: %d of %d bytes", done, update.size)
         _remove(part)
         raise VTError(MSG_BAD_FILE)

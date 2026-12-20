@@ -48,10 +48,9 @@ def ui_language(ui_lang: str, source_lang: str) -> str:
 
 
 def _app_dir():
-    import os
-    from pathlib import Path
-    # config.APP_DIR, not imported: config has texts of its own, and they must load after set_language
-    return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "NeuralClientTranslator"
+    # the same folder as config.APP_DIR (config is not imported: its texts must load after set_language)
+    from .paths import app_dir
+    return app_dir()
 
 
 def pending_language(path=None) -> str:
@@ -59,7 +58,7 @@ def pending_language(path=None) -> str:
     from pathlib import Path
     try:
         code = Path(path or _app_dir() / "ui_lang.txt").read_text(encoding="utf-8-sig").strip()
-    except OSError:
+    except (OSError, ValueError):
         return ""
     return code if code in NATIVE_NAMES else ""
 
@@ -85,8 +84,10 @@ def language_from_config(path=None) -> str:
     """The interface language: the installer's fresh choice, else the one saved in config.json — read without
     loading the rest of the program."""
     from pathlib import Path
-    if path is None and pending_language():
-        return pending_language()
+    if path is None:
+        chosen = pending_language()
+        if chosen:
+            return chosen
     path = path or _app_dir() / "config.json"
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))

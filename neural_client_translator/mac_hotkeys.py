@@ -66,6 +66,10 @@ class Backend:
         self._tap = None
 
     # --- keyboard-library interface ---
+    def key_to_scan_codes(self, key: str) -> tuple[int, ...]:
+        """macOS key codes of a key name (they do not depend on the keyboard layout)."""
+        return tuple(code for code, name in KEY_NAMES.items() if name == key)
+
     def add_hotkey(self, combo: str, callback):
         mods, key = parse_combo(combo)
         self._start()
@@ -111,7 +115,7 @@ class Backend:
                 if etype == Quartz.kCGEventKeyDown:
                     self._key_down(code, int(Quartz.CGEventGetFlags(event)))
                 elif etype == Quartz.kCGEventKeyUp:
-                    self._key_up()
+                    self._key_up(code)
             except Exception:
                 log.exception("hotkey callback failed")
             return event
@@ -149,12 +153,14 @@ class Backend:
         for cb in hits:
             threading.Thread(target=cb, daemon=True).start()
 
-    def _key_up(self) -> None:
+    def _key_up(self, code: int | None = None) -> None:
+        from types import SimpleNamespace
+        event = SimpleNamespace(name=KEY_NAMES.get(code, ""), scan_code=code) if code is not None else None
         with self._lock:
             cbs = list(self._release.values())
         for cb in cbs:
             try:
-                cb(None)
+                cb(event)
             except Exception:
                 log.exception("release callback failed")
 

@@ -37,10 +37,10 @@ def get_clipboard_text() -> str | None:
     return str(s) if s is not None else None
 
 
-def set_clipboard_text(text: str) -> None:
+def set_clipboard_text(text: str) -> bool:
     pb = _pb()
     pb.clearContents()
-    pb.setString_forType_(text, "public.utf8-plain-text")
+    return bool(pb.setString_forType_(text, "public.utf8-plain-text"))
 
 
 MAX_TOTAL = 200 * 1024 * 1024
@@ -57,11 +57,11 @@ def save_all() -> list[list[tuple[str, bytes]]] | None:
                 data = item.dataForType_(t)
                 if data is None:
                     continue
-                raw = bytes(data)
-                total += len(raw)
-                if total > MAX_TOTAL:
+                if total + int(data.length()) > MAX_TOTAL:     # checked before copying the bytes
                     log.warning("clipboard too large to save")
                     return None
+                raw = bytes(data)
+                total += len(raw)
                 parts.append((str(t), raw))
             items.append(parts)
         return items
@@ -73,17 +73,17 @@ def save_all() -> list[list[tuple[str, bytes]]] | None:
 def restore_all(saved) -> bool:
     from AppKit import NSPasteboardItem
     from Foundation import NSData
-    pb = _pb()
-    pb.clearContents()
-    if not saved:
-        return True
-    objs = []
-    for parts in saved:
+    objs = []                       # prepared before the clipboard is emptied
+    for parts in saved or []:
         it = NSPasteboardItem.alloc().init()
         for t, raw in parts:
-            it.setData_forType_(NSData.dataWithBytes_length_(raw, len(raw)), t)
+            if not it.setData_forType_(NSData.dataWithBytes_length_(raw, len(raw)), t):
+                log.warning("clipboard type not restored")
+                return False
         objs.append(it)
-    return bool(pb.writeObjects_(objs))
+    pb = _pb()
+    pb.clearContents()
+    return True if not objs else bool(pb.writeObjects_(objs))
 
 
 # ---------------------------------------------------------------- Claude, activation, keys
@@ -154,11 +154,14 @@ def modifiers_held() -> bool:
     return bool(flags & mask)
 
 
-def wait_modifiers_released(limit: float = 2.0) -> None:
-    """Otherwise Claude would get Cmd+Shift+V while the hotkey is still held."""
+def wait_modifiers_released(limit: float = 2.0) -> bool:
+    """Otherwise Claude would get Cmd+Shift+V while the hotkey is still held. False: still held after `limit`."""
     deadline = time.monotonic() + limit
-    while time.monotonic() < deadline and modifiers_held():
+    while modifiers_held():
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.03)
+    return True
 
 
 def send_paste() -> None:
@@ -181,7 +184,8 @@ def focus_prompt(pid: int) -> str:
     boxes = [edits.GetElement(i) for i in range(edits.Length)
              if "ProseMirror" in edits.GetElement(i).CurrentClassName]
     if not boxes:
-        return "not found"
+        total = root.FindAll(4, mac_uia.Automation.CreateTrueCondition()).Length
+        return "not found" if total >= 40 else "unavailable"     # only the frame: the page is unknown
     err = AX.AXUIElementSetAttributeValue(boxes[-1].ref, "AXFocused", True)
     return "focused" if err == 0 else f"error {err}"
 

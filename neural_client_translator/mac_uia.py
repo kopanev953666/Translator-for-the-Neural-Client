@@ -232,6 +232,10 @@ class Automation:
         return _Cond("eq", prop, value)
 
     @staticmethod
+    def CreateTrueCondition():
+        return _Cond("true")
+
+    @staticmethod
     def CreateOrCondition(a, b):
         return _Cond("or", a, b)
 

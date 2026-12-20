@@ -7,7 +7,7 @@ from .i18n import _T
 from dataclasses import dataclass
 
 from .audio import is_silent
-from .errors import EmptySpeechError
+from .errors import EmptySpeechError, TranslationError
 from .stt import SAMPLE_RATE, make_recognizer
 from .translate import make_translator, translate_text
 
@@ -37,6 +37,8 @@ def process_text(text: str, s, translator=None, inserter=insert_text) -> Result:
         t = translator if translator is not None else make_translator(s)
         translated = translate_text(t, original, s.source_lang, s.target_lang)
         used = getattr(t, "last_used", "") or t.name
+        if not (translated or "").strip():          # whatever the service: nothing to paste is an error
+            raise TranslationError(_T("Переводчик вернул пустой перевод — ничего не вставлено"))
     inserter(translated, target=s.insert_target)
     return Result(original, translated, used)
 

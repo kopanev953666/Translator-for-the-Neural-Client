@@ -340,6 +340,11 @@ class InputBar:
         self._autosize()
         self._show_placeholder_if_empty()
 
+    def clear_if(self, sent: str) -> None:
+        """After a paste: clear the field only if it still holds the text that was sent (a newer draft stays)."""
+        if self.get_text() == (sent or "").strip():
+            self.clear()
+
     def append_text(self, text: str) -> None:
         """Dictated text goes after what is already typed; the field gets focus so Enter sends it."""
         self._hide_placeholder()
@@ -380,6 +385,8 @@ class InputBar:
         w.attributes("-topmost", True)
         w.lift()
         self.visible = True
+        if self.state in ("recording", "busy") and self._anim_job is None:
+            self._tick()                     # one animation timer again after showing
         self._keep_on_top()
         self._install_foreground_hook()
         self._watch_foreground()
@@ -387,7 +394,7 @@ class InputBar:
     def hide(self) -> None:
         self.visible = False
         self._set_hover(None)
-        for name in ("_top_job", "_fg_job"):
+        for name in ("_top_job", "_fg_job", "_anim_job"):      # a hidden bar draws nothing
             job = getattr(self, name)
             if job is not None:
                 self.root.after_cancel(job)
@@ -478,6 +485,9 @@ class InputBar:
             self._draw()
 
     def _tick(self) -> None:
+        if not self.visible or self.state not in ("recording", "busy"):
+            self._anim_job = None
+            return
         self._frame += 1
         self._draw()
         self._anim_job = self.root.after(FRAME_MS, self._tick)

@@ -1231,11 +1231,14 @@ def _copy_via(button, uia_mod) -> str | None:
     finally:
         if back is not None:
             back()
-    if MAC and _clipboard_seq() == before:      # Copy did nothing: never take the old clipboard text for the reply
+    after = _clipboard_seq()
+    if not before or not after or after == before:
+        # Copy did nothing (or the clipboard number is unknown): never take the old clipboard text for the reply,
+        # and leave the clipboard alone — nothing of ours is in it
         log.warning("Copy did not change the clipboard")
         return ""
     copied = insert.get_clipboard_text() or ""
-    if _clipboard_seq() != before and insert.get_clipboard_text() == copied:   # Claude's copy is still there
+    if _clipboard_seq() == after and insert.get_clipboard_text() == copied:   # still Claude's copy, not a new one
         try:
             if not clipboard_backup.restore_all(saved):
                 log.warning("previous clipboard content not restored")
