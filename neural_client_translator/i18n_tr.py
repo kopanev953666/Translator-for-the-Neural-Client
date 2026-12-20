@@ -301,4 +301,8 @@ T: dict[str, str] = {
     "Нет разрешения «Универсальный доступ». Откройте Системные настройки › Конфиденциальность и безопасность › Универсальный доступ. Если программа там уже есть — удалите её кнопкой «−» и добавьте снова кнопкой «+» (после обновления старое разрешение не действует)": "Erişilebilirlik izni yok. Sistem Ayarları › Gizlilik ve Güvenlik › Erişilebilirlik bölümünü açın. Program zaten oradaysa «−» ile kaldırıp «+» ile yeniden ekleyin (güncellemeden sonra eski izin çalışmaz)",
     "Хранится в связке ключей macOS": "macOS anahtar zincirinde saklanır",
     "Запускать при входе в систему": "Oturum açıldığında başlat",
+    "Сейчас у вас {current}. Обновление скачается с GitHub, программа заменит себя новой версией и откроется снова; настройки, клавиши и разрешения сохранятся.": "Şu an {current} sürümündesiniz. Güncelleme GitHub’dan indirilir, program kendini yeni sürümle değiştirir ve yeniden açılır; ayarlar, kısayollar ve izinler korunur.",
+    "Когда файл скачается и пройдёт проверку, программа закроется, обновится и откроется снова": "Dosya indirilip denetlendiğinde program kapanır, güncellenir ve yeniden açılır",
+    "Не удалось обновить программу самой — открыт файл обновления: перетащите программу в «Программы» с заменой": "Program kendini güncelleyemedi — güncelleme dosyası açıldı: programı Uygulamalar klasörüne sürükleyip değiştirin",
+    "Версия программы: {version}": "Program sürümü: {version}",
 }

@@ -88,7 +88,7 @@ Windows может предупредить, что издатель неизв�
 
 Горячие клавиши на Mac те же, только называются по-маковски: Ctrl = Control, Alt = Option, Win = Command. По умолчанию: Control+Option+Пробел — запись, Control+Option+T — окно ввода текста, Control+Option+R — перевести скопированный текст.
 
-Обновление — скачайте новый `.dmg` и перетащите программу в «Программы» с заменой (сначала закройте её: значок в строке меню → «Выход»). Разрешения сохраняются. Новые версии для Mac программа сама не предлагает — заглядывайте в [Releases](https://github.com/kopanev953666/Translator-for-the-Neural-Client/releases/latest).
+Обновление — с версии 1.0.48 программа сама предлагает новые версии (при запуске и 5 раз в сутки): нажмите «Обновить» — она скачает обновление, заменит себя и откроется снова; разрешения сохраняются. С версии 1.0.47 обновитесь один раз вручную: скачайте новый `.dmg` и перетащите программу в «Программы» с заменой (сначала закройте её: значок в строке меню → «Выход»).
 Удаление — перетащите программу из «Программ» в Корзину. Настройки остаются в `~/Library/Application Support/NeuralClientTranslator`.
 
 ## Первые шаги
@@ -301,7 +301,7 @@ Tested on macOS 15 (Intel Mac). On Apple M1–M4 Macs it should run through Rose
 4. **Microphone** — macOS asks the first time you record; click «Allow».
 5. The program's icon is in the menu bar at the top right (not in the Dock).
 
-Hotkeys are the same with Mac names: Ctrl = Control, Alt = Option, Win = Command. Updates: download the new `.dmg` and replace the program in Applications (quit it first); permissions are kept.
+Hotkeys are the same with Mac names: Ctrl = Control, Alt = Option, Win = Command. Updates: from version 1.0.48 the program offers new versions by itself (at startup and 5 times a day): click «Update» and it downloads the update, replaces itself and opens again; permissions are kept. From 1.0.47, update once by hand: download the new `.dmg` and replace the program in Applications (quit it first).
 
 ### First steps
 

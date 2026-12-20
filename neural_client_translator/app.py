@@ -687,7 +687,7 @@ class UpdateWindow:
         self._closable = True
         self.win.unbind("<Button-1>")            # set by error(): a click there closes; here the buttons act
         self.title.config(text=_T("Доступна новая версия {version}", version=version), fg=OK)
-        self.text.config(text=_T("Сейчас у вас {current}. Обновление скачается с GitHub, затем откроется обычный установщик; настройки и клавиши сохранятся.", current=current), fg=FG)
+        self.text.config(text=(_T("Сейчас у вас {current}. Обновление скачается с GitHub, программа заменит себя новой версией и откроется снова; настройки, клавиши и разрешения сохранятся.", current=current) if MAC else _T("Сейчас у вас {current}. Обновление скачается с GitHub, затем откроется обычный установщик; настройки и клавиши сохранятся.", current=current)), fg=FG)
         self.buttons.pack(fill="x", padx=12, pady=(0, 6), before=self.hint)
         self.hint.config(text=_T("Окно закроется само через 20 секунд. Наведите мышь — подождёт"))
         self._place()
@@ -699,7 +699,8 @@ class UpdateWindow:
         self.buttons.pack_forget()
         self.title.config(text=_T("Скачиваю обновление…"), fg=OK)
         self.text.config(text=f"{pct} %", fg=FG)
-        self.hint.config(text=_T("Когда файл скачается и пройдёт проверку, программа закроется и откроется установщик"))
+        self.hint.config(text=_T("Когда файл скачается и пройдёт проверку, программа закроется, обновится и откроется снова")
+                         if MAC else _T("Когда файл скачается и пройдёт проверку, программа закроется и откроется установщик"))
         self._place()
 
     def error(self, text: str) -> None:
@@ -1108,13 +1109,15 @@ class SettingsWindow:
         self._row += 1
         self.update_var = tk.BooleanVar(value=s.update_check)
         upd = ttk.Frame(f)
-        if not MAC:          # releases carry only the Windows installer: no update checks on macOS
-            upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         ttk.Checkbutton(upd, text=_T("Проверять обновления (GitHub): при запуске и 5 раз в сутки"),
                         variable=self.update_var).pack(
             side="left")
         self.update_btn = ttk.Button(upd, text=_T("Проверить сейчас"), command=self._check_now)
         self.update_btn.pack(side="left", padx=(10, 0))
+        from . import __version__
+        ttk.Label(upd, text=_T("Версия программы: {version}", version=__version__), foreground=MUTED).pack(
+            side="left", padx=(10, 0))
         self._row += 1
         self.update_note = ttk.Label(f, text="", foreground=MUTED, wraplength=520)
         self.update_note.grid(row=self._row, column=0, columnspan=2, sticky="w")
@@ -1621,8 +1624,6 @@ class App:
         Not while an offer is on screen or an update is being downloaded."""
         import time
         from . import updater
-        if MAC:              # releases carry only the Windows installer: no automatic updates on macOS yet
-            return
         self.root.after(updater.CHECK_TICK_MS, self._auto_update_check)
         if not self.controller.settings.update_check or self._updating:
             return
@@ -1670,8 +1671,6 @@ class App:
         """Look for a newer release in the background. report(text, ok) — for «Проверить сейчас» in Settings
         (then a skipped version is offered too); without it the check is silent unless there is an update."""
         from . import __version__, updater
-        if MAC:              # releases carry only the Windows installer
-            return
 
         def work():
             try:
@@ -1727,6 +1726,19 @@ class App:
             except Exception:
                 log.exception("update download failed")
                 self.post(self._update_failed, updater.MSG_DOWNLOAD)
+                return
+            if MAC:          # checking the new .app takes a while: here, not on the Tk thread
+                try:
+                    updater.start_installer(path)
+                except VTError as e:
+                    self.post(self._update_failed, str(e))
+                    return
+                except Exception:
+                    log.exception("update not started")
+                    self.post(self._update_failed, updater.MSG_DOWNLOAD)
+                    return
+                log.info("update started: %s; closing so it can replace the program", path)
+                self.post(self.quit)
                 return
             self.post(self._run_installer, path)
         _start_daemon(work)
