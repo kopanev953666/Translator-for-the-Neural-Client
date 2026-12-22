@@ -32,7 +32,7 @@ Claude учитывает объём работы не в словах, а в т
 | Короткая разговорная просьба и ответ (6 предложений) | 174 | 110 | в 1,58 раза больше |
 | **Всё вместе** | **753** | **513** | **на 47 % больше** |
 
-Результат одинаков для моделей Opus, Sonnet и Haiku (версия 5.5): они используют один и тот же способ подсчёта токенов.
+Результат одинаков для моделей Opus, Sonnet и Haiku (версия 5.5): они используют один и тот же способ подсчёта токенов. На Opus 5.6 и Sonnet 5.6 числа для русского и английского текстов те же (проверено 22 декабря 2026 года).
 
 **Другие языки.** Программа переводит не только с русского: в Настройках можно выбрать любой из 15 языков. Мы проверили и их: те же три текста переведены на каждый язык и посчитаны счётчиком токенов Claude. В таблице — все три текста вместе, как в строке «Всё вместе» выше.
 
@@ -283,7 +283,7 @@ Claude counts work in tokens, small pieces of text. Tokens use up your subscript
 | Kazakh | 2.08 | +108% |
 | German | 2.09 | +109% |
 
-The order of the languages is almost the same for each of the three texts; for a single text a number can differ by a few percent. Opus, Sonnet and Haiku (version 5.5) count tokens the same way, so the table holds for all three. Measured on 13 December 2026.
+The order of the languages is almost the same for each of the three texts; for a single text a number can differ by a few percent. Opus, Sonnet and Haiku (version 5.5) count tokens the same way, so the table holds for all three. Measured on 13 December 2026. Opus 5.6 and Sonnet 5.6 give the same numbers for the Russian and English texts (checked on 22 December 2026; the other languages were not measured again).
 
 The extra cost applies both ways: Claude's replies in your language would cost the same extra. So the program gives Claude English and translates the replies back itself, without spending Claude tokens.
 
