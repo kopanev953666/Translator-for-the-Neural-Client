@@ -4,6 +4,7 @@ keyboard; sys_platform == "win32"
 pystray; sys_platform == "win32"
 Pillow
 requests
+sentencepiece
 SpeechRecognition
 comtypes; sys_platform == "win32"
 edge-tts

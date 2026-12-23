@@ -515,13 +515,26 @@ class ReplyWindow:
             x, y = right - width - round(16 * k), bottom - height - round(16 * k)
         x = max(left, min(x, right - width))
         y = max(top, min(y, bottom - height))
-        geo = f"{width}x{height}+{x}+{y}"
+        self._settle(f"{width}x{height}+{x}+{y}")
+
+    def _settle(self, geo: str) -> None:
         self.win.geometry(geo)
         # Tk on Windows drops the move of a borderless window that was just moved for measuring: repeat it
         def settle():
             self.win.geometry(geo)
             self.win.attributes("-alpha", 1.0)
         self.win.after_idle(settle)
+
+    def _refit(self) -> None:
+        """New height for a window the user moved: the bottom edge stays where it was, inside the work area."""
+        left, top, right, bottom = self.work_area()
+        margin = round(8 * self.k)
+        self.win.update_idletasks()
+        x, y, width, height = (self.win.winfo_x(), self.win.winfo_y(),
+                               self.win.winfo_width(), self.win.winfo_height())
+        room = max(round(MIN_H * self.k), bottom - top - 2 * margin)
+        new = min(self._fit_height(width, room, top + margin), room)
+        self._settle(f"{width}x{new}+{x}+{max(top, min(y + height - new, bottom - new))}")
 
     def _on_scroll(self, first, last) -> None:
         """The text's scroll position: the scroll bar appears only when the text does not fit."""
@@ -562,6 +575,8 @@ class ReplyWindow:
         self.win.deiconify()
         if first or not self._dragged:
             self._place()
+        elif self._size is None:          # moved, never resized: keep the place, fit the height to the new text
+            self._refit()
         if first:
             _make_no_activate(self.win)
         self.win.attributes("-topmost", True)

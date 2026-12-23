@@ -11,6 +11,8 @@ from .i18n import _T
 
 import importlib
 import importlib.util
+import logging
+import os
 import subprocess
 import sys
 import threading
@@ -18,6 +20,8 @@ from pathlib import Path
 from typing import Callable
 
 from .errors import VTError
+
+log = logging.getLogger(__name__)
 
 PACKAGE = "faster-whisper"
 CREATE_NO_WINDOW = 0x08000000
@@ -59,15 +63,15 @@ def _console_python() -> str:
     return str(exe)
 
 
-def install(progress: Callable[[str], None]) -> None:
-    progress(_T("Устанавливаю распознавание на компьютере (faster-whisper)…"))
+def pip_install(package: str) -> None:
+    """Install a library for the on-demand features; VTError carries no text for the user."""
     if is_frozen():
         target = libs_dir()
         target.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, "--pip", "install", "--only-binary=:all:", "--disable-pip-version-check",
-               "--no-warn-script-location", "--target", str(target), PACKAGE]
+               "--no-warn-script-location", "--target", str(target), package]
     else:
-        cmd = [_console_python(), "-m", "pip", "install", PACKAGE]
+        cmd = [_console_python(), "-m", "pip", "install", package]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=INSTALL_TIMEOUT,
                               creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
@@ -80,7 +84,30 @@ def install(progress: Callable[[str], None]) -> None:
         raise VTError(_T("Не удалось установить распознавание на компьютере — проверьте интернет и попробуйте снова"))
     importlib.invalidate_caches()
     add_libs_to_path()
+
+
+def install(progress: Callable[[str], None]) -> None:
+    progress(_T("Устанавливаю распознавание на компьютере (faster-whisper)…"))
+    pip_install(PACKAGE)
     progress(_T("Распознавание на компьютере установлено"))
+
+
+def ensure_std_streams() -> None:
+    """The windowed exe has no console: sys.stdout and sys.stderr are None, and the download's progress bar
+    (tqdm inside huggingface_hub) fails on its first write."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
+def use_plain_download() -> None:
+    """huggingface_hub's default "xet" transfer keeps data in memory in large blocks: the model file stays
+    empty for minutes on a slow line and the progress looks stuck. Plain HTTP writes it as it arrives.
+    Must run before huggingface_hub is imported; an already imported one is switched too."""
+    os.environ["HF_HUB_DISABLE_XET"] = "1"
+    constants = sys.modules.get("huggingface_hub.constants")
+    if constants is not None:
+        constants.HF_HUB_DISABLE_XET = True
 
 
 def model_dir(model_size: str, models_dir: Path) -> Path:
@@ -131,6 +158,8 @@ def _watch_size(path: Path, model_size: str, progress: Callable[[str], None],
 def download_model(model_size: str, models_dir: Path, progress: Callable[[str], None],
                    poll_interval: float = 1.5) -> None:
     progress(_T("Скачиваю модель Whisper «{model_size}» — это может занять несколько минут…", model_size=model_size))
+    ensure_std_streams()
+    use_plain_download()
     try:
         from huggingface_hub import snapshot_download
     except ImportError:
@@ -144,6 +173,7 @@ def download_model(model_size: str, models_dir: Path, progress: Callable[[str], 
     try:
         snapshot_download(f"Systran/faster-whisper-{model_size}", local_dir=str(target))
     except Exception:
+        log.exception("whisper model download failed")
         raise VTError(_T("Не удалось скачать модель Whisper — проверьте интернет и попробуйте снова")) from None
     finally:
         stop.set()

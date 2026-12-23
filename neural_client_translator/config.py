@@ -107,7 +107,7 @@ def _version_tuple(text: str) -> tuple[int, ...]:
 CHOICES = {
     "stt_engine": ("google", "yandex", "whisper"),
     "whisper_model": ("base", "small", "medium"),
-    "translator": ("auto", "yandex", "free"),
+    "translator": ("auto", "yandex", "free", "offline"),
     "insert_target": ("claude", "active"),
     "tts_engine": ("neural", "windows"),
     "tts_voice": ("female", "male"),

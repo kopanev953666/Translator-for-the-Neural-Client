@@ -211,12 +211,18 @@ class FreeTranslator:
     name = _T("бесплатный")
 
     def __init__(self, engines: list | None = None):
+        self.offline_backup = engines is None      # the downloaded offline translator, when both services fail
         self.engines = engines if engines is not None else [GoogleFreeTranslator(), MyMemoryTranslator()]
         self.last_used: str = ""
 
     def translate(self, text: str, source: str, target: str) -> str:
         errors: list[tuple[str, VTError]] = []
-        for engine in self.engines:
+        engines = self.engines
+        if self.offline_backup:
+            from . import offline_translate
+            if offline_translate.ready(source, target):
+                engines = engines + [offline_translate.OfflineTranslator()]
+        for engine in engines:
             try:
                 result = engine.translate(text, source, target)
             except VTError as e:
@@ -272,6 +278,11 @@ def make_translator(s) -> Translator:
         return YandexTranslator(s.yandex_api_key, s.yandex_folder_id)
     if s.translator == "free":
         return FreeTranslator()
+    if s.translator == "offline":
+        from . import offline_translate
+        if offline_translate.packs_for(s.source_lang, s.target_lang):    # never goes online by itself
+            return offline_translate.OfflineTranslator()
+        return FreeTranslator()                                          # no pack for this language
     primary = YandexTranslator(s.yandex_api_key, s.yandex_folder_id) if s.yandex_api_key else None
     return AutoTranslator(primary, FreeTranslator())
 

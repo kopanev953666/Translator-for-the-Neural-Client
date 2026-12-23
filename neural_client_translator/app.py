@@ -61,7 +61,8 @@ REPLY_COUNTS = {0: _T("Авто: короткие ответы — до пяти
 RATES = {-20: _T("Медленнее"), 0: _T("Обычная"), 20: _T("Быстрее"), 40: _T("Ещё быстрее")}
 TRANSLATORS = {"auto": _T("Авто: Яндекс, если есть ключ, иначе бесплатный"),
                "yandex": _T("Только Яндекс (нужен ключ)"),
-               "free": _T("Только бесплатный (без ключа)")}
+               "free": _T("Только бесплатный (без ключа)"),
+               "offline": _T("На компьютере, без интернета (нужно скачать)")}
 
 
 def reply_label(lang: str) -> str:
@@ -1146,6 +1147,13 @@ class SettingsWindow:
         section(_T("Перевод"))
         self.tr_var, tr = combo(list(TRANSLATORS.values()), TRANSLATORS.get(s.translator, ""))
         row(_T("Переводчик"), tr)
+        self.tr_combo = tr
+        self.tr_progress = ttk.Label(f, text="", wraplength=380)
+        self.tr_progress.grid(row=self._row, column=0, columnspan=2, sticky="w")
+        self._row += 1
+        self._prev_translator = s.translator
+        for box in (tr, src, dst):
+            box.bind("<<ComboboxSelected>>", lambda e: self._translator_changed(), add="+")
         self.key_var = tk.StringVar(value=s.yandex_api_key)
         self.key_entry = ttk.Entry(f, textvariable=self.key_var, show="•", width=46)
         row(_T("API-ключ Yandex Cloud"), self.key_entry,
@@ -1239,6 +1247,7 @@ class SettingsWindow:
         self.save_btn.pack(side="right", padx=6)
         self._busy = False
         self._report_engine_state()
+        self._report_translator_state()
         w.attributes("-topmost", True)
         w.update_idletasks()
         sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
@@ -1291,6 +1300,7 @@ class SettingsWindow:
         self.save_btn.state(["disabled"])
         self.engine_cb.state(["disabled"])
         self.model_cb.state(["disabled"])
+        self.tr_combo.state(["disabled"])
         self._set_progress(_T("Готовлю распознавание на компьютере…"))
         post = self.app.post
 
@@ -1313,6 +1323,7 @@ class SettingsWindow:
         self.save_btn.state(["!disabled"])
         self.engine_cb.state(["!disabled", "readonly"])
         self.model_cb.state(["!disabled", "readonly"])
+        self.tr_combo.state(["!disabled", "readonly"])
         if error:
             self.engine_var.set(STT_ENGINES[self._prev_engine])
             self.model_var.set(WHISPER_MODELS.get(self._prev_model, WHISPER_MODELS["small"]))
@@ -1320,6 +1331,75 @@ class SettingsWindow:
         else:
             self._prev_engine, self._prev_model = "whisper", model
             self._set_progress(_T("Распознавание на компьютере готово, интернет для него не нужен"), OK)
+
+    def _translator(self) -> str:
+        return self._key_of(TRANSLATORS, self.tr_var.get(), "auto")
+
+    def _pair(self) -> tuple[str, str]:
+        return self._code_of(self.src_var.get()), self._code_of(self.dst_var.get())
+
+    def _set_tr_progress(self, text: str, color: str = "") -> None:
+        if self.win.winfo_exists():
+            self.tr_progress.config(text=text, foreground=color)
+
+    def _report_translator_state(self) -> bool:
+        """Write what the offline choice means now; True when something still has to be downloaded."""
+        if self._translator() != "offline":
+            self._set_tr_progress("")
+            return False
+        from . import offline_translate
+        pair = self._pair()
+        if not offline_translate.packs_for(*pair):
+            self._set_tr_progress(_T("Для этой пары языков офлайн-перевода нет — будет использоваться "
+                                     "бесплатный онлайн-переводчик"))
+            return False
+        if offline_translate.ready(pair[0], pair[1]) and offline_translate.ready(pair[1], pair[0]):
+            self._set_tr_progress(_T("Перевод на компьютере готов, интернет для него не нужен"), OK)
+            return False
+        self._set_tr_progress(_T("Офлайн-переводчик ещё не скачан"), ERR)
+        return True
+
+    def _translator_changed(self) -> None:
+        if not self._report_translator_state():
+            self._prev_translator = self._translator()
+            return
+        if self._busy:
+            return
+        pair = self._pair()
+        self._busy = True
+        boxes = (self.tr_combo, self.engine_cb, self.model_cb)
+        self.save_btn.state(["disabled"])
+        for box in boxes:
+            box.state(["disabled"])
+        post = self.app.post
+
+        def job():
+            from . import offline_translate
+            try:
+                offline_translate.ensure_ready(*pair, lambda m: post(self._set_tr_progress, m))
+                post(self._translator_done, None)
+            except VTError as e:
+                post(self._translator_done, str(e))
+            except Exception:
+                log.exception("offline translator setup failed")
+                post(self._translator_done,
+                     _T("Не удалось скачать офлайн-переводчик — проверьте интернет и попробуйте снова"))
+
+        threading.Thread(target=job, daemon=True, name="vt-offline").start()
+
+    def _translator_done(self, error: str | None) -> None:
+        self._busy = False
+        if not self.win.winfo_exists():
+            return
+        self.save_btn.state(["!disabled"])
+        for box in (self.tr_combo, self.engine_cb, self.model_cb):
+            box.state(["!disabled", "readonly"])
+        if error:
+            self.tr_var.set(TRANSLATORS.get(self._prev_translator, TRANSLATORS["auto"]))
+            self._set_tr_progress(error, ERR)
+        else:
+            self._prev_translator = self._translator()
+            self._report_translator_state()
 
     def collect(self) -> Settings:
         try:
@@ -2107,9 +2187,27 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import faster_whisper  # noqa: F401
             log.info("offline engine loads: faster_whisper %s", getattr(faster_whisper, "__version__", "?"))
+            if "--download" in argv:     # also fetch one small model file the way the real download does
+                import tempfile
+                from huggingface_hub import snapshot_download
+                whisper_setup.ensure_std_streams()
+                with tempfile.TemporaryDirectory() as tmp:
+                    snapshot_download("Systran/faster-whisper-small", local_dir=tmp, allow_patterns=["config.json"])
+                log.info("offline engine: model download works")
             return 0
         except Exception:
             log.exception("offline engine does not load")
+            return 1
+    if argv[:1] == ["--check-offline-translator"]:    # diagnostics: translate with the downloaded packs
+        _setup_logging()
+        from . import offline_translate, whisper_setup
+        whisper_setup.add_libs_to_path()
+        try:
+            out = offline_translate.OfflineTranslator().translate("Hello, how are you?", "en", "ru")
+            log.info("offline translator works: %s", out)
+            return 0
+        except Exception:
+            log.exception("offline translator does not work")
             return 1
     parser = argparse.ArgumentParser(prog="neural_client_translator", description=APP_TITLE)
     parser.add_argument("--selftest", action="store_true", help=_T("показать значок и окна и закрыться через 2 с"))
