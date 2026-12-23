@@ -13,7 +13,7 @@
 - **Ваш язык → английский в Claude:** голосом или текстом в строке ввода поверх всех окон; перевод встаёт в поле ввода Claude Desktop, отправляете вы сами.
 - **Ответы Claude → на ваш язык:** кнопка «💬» (на ней код вашего языка, например RU) переводит ответы Claude самой программой, без токенов Claude, с сохранением оформления (заголовки, списки, таблицы, ссылки, код).
 - **Чтение перевода вслух** естественным нейроголосом Microsoft. Если он недоступен (сервис не отвечает), читает голос Google Переводчика, а без интернета — голос Windows: перевод прочитается в любом случае.
-- Бесплатно и без ключей сразу после установки; по желанию — Яндекс по своему ключу и офлайн-распознавание речи (Whisper) и офлайн-перевод.
+- Бесплатно и без ключей сразу после установки; по желанию — Яндекс по своему ключу и распознавание речи (Whisper) и перевод прямо на компьютере, без интернета.
 - **Меню и окна программы — на 15 языках:** по умолчанию на вашем языке (том, с которого переводите), его можно сменить в настройках.
 - **Не собирает данные и не следит** за вами и компьютером: ни аналитики, ни регистрации (подробнее — в разделе «Конфиденциальность»).
 
@@ -165,7 +165,7 @@ Windows может предупредить, что издатель неизв�
   - *Google* — бесплатно, без ключа, работает сразу;
   - *Yandex SpeechKit* — нужен ключ Yandex Cloud (см. ниже);
   - *Whisper* — офлайн, работает без интернета (см. «Офлайн-режим»).
-- **Переводчик:** «Авто» (Яндекс, если указан ключ, иначе бесплатный), «Только Яндекс» или «Только бесплатный». Если в режиме «Авто» Яндекс не ответил, программа переведёт бесплатным переводчиком и напишет об этом в окошке.
+- **Переводчик:** «Авто» (Яндекс, если указан ключ, иначе бесплатный), «Только Яндекс», «Только бесплатный» или «На компьютере, без интернета» (словари скачиваются при выборе). Если в режиме «Авто» Яндекс не ответил, программа переведёт бесплатным переводчиком и напишет об этом в окошке.
   Бесплатный перевод — это Google, а если Google отказывает (иногда он часами отвечает «слишком много запросов»), программа сама переводит через запасной бесплатный сервис MyMemory. Какой сработал — видно в окошке результата. У MyMemory есть дневной лимит (около 5000 символов); если и он исчерпан, поможет ключ Яндекса.
 - **Ключ Yandex Cloud и ID каталога** — ключ вводится скрытыми символами и хранится зашифрованным средствами Windows.
 - **Куда вставлять** — в Claude Desktop или в любое активное окно. В Claude перевод попадает в поле ввода открытой сессии, даже если до этого курсор стоял в дереве файлов или терминале.
@@ -196,7 +196,7 @@ Windows может предупредить, что издатель неизв�
 
 При первом выборе программа сама скачает библиотеку и модель и покажет ход загрузки прямо в окне настроек. Это делается один раз, дальше речь распознаётся без интернета. Если скачать не удалось, останется прежний движок.
 
-Перевод в офлайн-режиме всё равно идёт через интернет (Яндекс или бесплатный переводчик).
+Whisper только распознаёт речь. Чтобы и перевод шёл без интернета, выберите переводчик «На компьютере, без интернета».
 
 ## Конфиденциальность
 
@@ -204,7 +204,7 @@ Windows может предупредить, что издатель неизв�
 
 В интернет уходит только то, без чего не сделать работу, и только тем службам, которые выполняют её:
 
-- текст для перевода — выбранному переводчику (Google, MyMemory или Яндекс);
+- текст для перевода — выбранному переводчику (Google, MyMemory или Яндекс); с переводом на компьютере текст никуда не уходит;
 - запись голоса — выбранной службе распознавания (Google или Yandex SpeechKit); с Whisper речь не покидает компьютер;
 - текст для чтения вслух — голосу Microsoft или Google Переводчика (голос Windows работает без интернета);
 - запрос к GitHub о новой версии — его можно выключить галочкой «Проверять обновления».
@@ -255,7 +255,7 @@ Translator for the Neural Client is a program for Windows 10/11, free for person
 - **Your language → English in Claude.** Press a hotkey and speak, or type in a small input bar that stays on top of all windows. The program translates the text into English and puts it into the Claude Desktop input box. You send it yourself: the program never presses Enter.
 - **Claude's replies → your language.** The «💬» button translates Claude's replies with the program's own translator, so no Claude tokens are spent. Headings, lists, tables, links and code keep their formatting.
 - **Reading aloud.** The translation can be read aloud with a natural Microsoft voice; if that service doesn't answer, Google Translate's voice reads it, and without internet the Windows voice does.
-- **Free from the start.** Speech recognition (Google) and translation work without any keys right after installation. Optional: Yandex Translate and Yandex SpeechKit with your own key, and offline speech recognition (Whisper).
+- **Free from the start.** Speech recognition (Google) and translation work without any keys right after installation. Optional: Yandex Translate and Yandex SpeechKit with your own key, offline speech recognition (Whisper) and offline translation.
 
 - **Menus and windows in 15 languages.** By default the program speaks your language (the one you translate from); you can change it in Settings → «Program language». The program restarts itself to switch.
 - **No data collection, no tracking.** No analytics, telemetry, ads, accounts or sign-up; see [Privacy](#privacy).
@@ -328,6 +328,7 @@ Keys can be changed in Settings, tab «Клавиши». There you can also set 
 ### Translating Claude's replies
 
 - **The «💬» button** in the input bar (it shows your language code, for example RU or DE) translates the last finished reply in the open Claude session and shows it in a window above the bar.
+- **Offline translation:** in Settings choose the on-computer translator («На компьютере, без интернета»). The program downloads the dictionaries for your language pair once (130 to 350 MB) and also uses them when the free services fail. It is less accurate than Google or Yandex and is not available for Belarusian and Kazakh. Dictionaries come from [Argos Translate](https://www.argosopentech.com/) (models trained on [OPUS](https://opus.nlpl.eu/) data, partly CC BY).
 - **While Claude is still writing**, the button translates what is already written; press it again to add the rest.
 - **How many replies:** by default the program decides itself: several short replies (one or two sentences) are translated together, up to five; a long reply is translated alone. Right-click the button to choose one, two or three replies instead.
 - **Claude's next-step box** (the recap, question and answer buttons Claude shows when it finishes) is translated too and pinned at the bottom of the translation window in a frame, like in Claude. The buttons there are labels only: answer in Claude.
@@ -335,7 +336,7 @@ Keys can be changed in Settings, tab «Клавиши». There you can also set 
 - **Window size:** the translation window fits the text: small for a short reply, taller for a long one, up to all the free space above the input bar. The scroll bar appears only when the text doesn't fit.
 - **In the translation window:** «Копировать» (Copy) copies the whole translation, or only the part you selected with the mouse; right-click the text for a copy menu. «🔊 Читать вслух» (Read aloud) and «✕» (Close).
 - **Automatic translation:** each finished reply is translated by itself, and can also be read aloud. The program asks for permission once («Allow» or «Only with the RU button»); until you answer, nothing is sent by itself. Changed your mind? Use the «Translate every Claude reply automatically» box in Settings.
-- **The translation window's title** shows which service translated the reply: Google, MyMemory or Yandex.
+- **The translation window's title** shows which service translated the reply: Google, MyMemory, Yandex or your computer.
 - **While Claude controls the computer**, the program's windows disappear: Claude hides apps it was not allowed to control, to protect your privacy; this is not a bug. They come back when Claude is done. To keep them visible, allow «Translator for the Neural Client» when Claude asks which apps it may control.
 
 The Claude window must be visible on screen (not minimized or fully covered by another window). The program takes the reply with Claude's own Copy button and then restores everything that was in your clipboard.
@@ -346,7 +347,7 @@ The program collects no data and does not monitor you or your computer: there is
 
 Only what the work needs goes online, and only to the service that does it:
 
-- text to translate — to the translator you chose (Google, MyMemory or Yandex);
+- text to translate — to the translator you chose (Google, MyMemory or Yandex); with offline translation the text stays on your computer;
 - your voice recording — to the recognition service you chose (Google or Yandex SpeechKit); with Whisper, speech never leaves your computer;
 - text to read aloud — to the Microsoft or Google Translate voice (the Windows voice works offline);
 - a version check to GitHub — you can turn it off with the «Check for updates» box.
