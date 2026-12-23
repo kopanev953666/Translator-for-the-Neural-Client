@@ -363,6 +363,7 @@ def _is_hidden(el) -> bool:
 
 
 ANSWER_ROW_CLASS = "group/answer"
+ANSWER_BUTTON_CLASS = "cds-btn-cap"           # the answer buttons of the next-step box
 
 
 def _option_control(s, row):
@@ -775,6 +776,17 @@ class _Session:
                 continue
         return None
 
+    def answer_buttons(self, el) -> list[str]:
+        """The names on a box that holds nothing but answer buttons (no ✕, no text): the newer Claude shows the
+        next-step question in the reply itself and only the buttons under it."""
+        kids = self.children(el)
+        if len(kids) == 1 and kids[0].CurrentControlType == UIA_GROUP:
+            kids = self.children(kids[0])
+        if not kids or not all(k.CurrentControlType == UIA_BUTTON and ANSWER_BUTTON_CLASS in _classes(k)
+                               for k in kids):
+            return []
+        return [n for k in kids if (n := (k.CurrentName or "").strip())]
+
     def next_step(self, feed) -> NextStep | None:
         """The next-step box after the newest message of the feed, or None (also while Claude is writing)."""
         for el in reversed(self.children(feed)):
@@ -783,6 +795,8 @@ class _Session:
                     return None              # a box above the newest message belongs to an older reply
                 if el.CurrentControlType != UIA_GROUP:
                     continue
+                if options := self.answer_buttons(el):
+                    return NextStep("", "", options)
                 parts = []
                 for k in self.children(el):
                     ct = k.CurrentControlType

@@ -175,19 +175,32 @@ class Element:
 
     def children(self) -> list["Element"]:
         """Children as UIA's control view shows them. The feed's messages sit in one more plain group on macOS
-        (no name, class or role): it is skipped so the feed's children are the messages, as on Windows."""
+        (no name, class or role), and the answer buttons under the last reply in another: both are skipped, so
+        the feed's children are the messages and the next-step box, as on Windows."""
         if self._kids is None:
             kids = self._raw_children()
             if self.role == "AXGroup" and self.subrole == "AXApplicationGroup":
                 flat = []
                 for k in kids:
-                    if k._is_plain_wrapper() and any(g.subrole == "AXDocumentArticle" for g in k._raw_children()):
-                        flat += k.children()
-                    else:
-                        flat.append(k)
+                    flat += k._unwrapped()
                 kids = flat
             self._kids = kids
         return self._kids
+
+    def _unwrapped(self) -> list["Element"]:
+        """What a feed child stands for: itself, or the contents of a wrapper macOS adds."""
+        if not self._is_plain_wrapper():
+            return [self]
+        kids = self._raw_children()
+        if any(k.subrole == "AXDocumentArticle" or k._is_next_step_box() for k in kids):
+            return [e for k in kids for e in k._unwrapped()]
+        return [self]
+
+    def _is_next_step_box(self) -> bool:
+        """The box under Claude's last reply: a "contents" group with a group of answer buttons in it."""
+        return self.role == "AXGroup" and self.CurrentClassName.split() == ["contents"] and any(
+            k.role == "AXGroup" and any(b.role == "AXButton" for b in k._raw_children())
+            for k in self._raw_children())
 
     def _is_plain_wrapper(self) -> bool:
         return self.role == "AXGroup" and not self.subrole and not self.CurrentName and not self.CurrentClassName
