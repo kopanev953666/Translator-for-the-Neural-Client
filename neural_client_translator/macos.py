@@ -186,6 +186,9 @@ def focus_prompt(pid: int) -> str:
     if not boxes:
         total = root.FindAll(4, mac_uia.Automation.CreateTrueCondition()).Length
         return "not found" if total >= 40 else "unavailable"     # only the frame: the page is unknown
+    from .prompt_focus import in_composer
+    walker = mac_uia.Automation.ControlViewWalker
+    boxes = [b for b in boxes if in_composer(walker, b)] or boxes     # not a document open beside the chat
     err = AX.AXUIElementSetAttributeValue(boxes[-1].ref, "AXFocused", True)
     return "focused" if err == 0 else f"error {err}"
 
