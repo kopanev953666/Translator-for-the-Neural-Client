@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 WATCH_INTERVAL = 1.5       # seconds between looks at the Claude window in auto mode
 QUIET_POLLS = 2            # Claude must look idle this many times in a row before the turn counts as finished
+AUTO_RETRIES = 3           # a reply that could not be read yet is tried again this many times
 MAX_CHARS = 20000          # longer replies are cut (free translators would refuse anyway)
 
 MSG_PREVIOUS = _T("Claude ещё пишет новый ответ — это перевод предыдущего")
@@ -140,6 +141,7 @@ class ReplyService:
         self.get_clipboard = get_clipboard
         self.reader = reader
         self._busy = threading.Lock()
+        self._auto_missed = False           # the automatic job found no finished new reply
         self._watch_stop: threading.Event | None = None
         self._watch_thread: threading.Thread | None = None
         self._partial_cache: dict[tuple[str, str, str], str] = {}   # paragraphs already translated
@@ -215,13 +217,15 @@ class ReplyService:
             self.post(lambda: self.window().show_message(MSG_READING))
         asked = 1 if auto else reply_count(self.get_settings())
         r = self.reader.read_last_reply(asked)
+        if auto and (r.status != reply_reader.OK or r.previous):
+            log.info("automatic translation: the new reply is not ready (%s)", r.status)
+            self._auto_missed = True      # wait for the new reply itself
+            return
         if r.status != reply_reader.OK:
             if not auto:
                 self._show_error(reply_reader.MESSAGES.get(r.status, reply_reader.MESSAGES[reply_reader.FAILED]),
                                  kind="muted" if r.status == reply_reader.STREAMING else "error")
             return
-        if r.previous and auto:
-            return            # auto mode waits for the new reply itself
         texts = r.texts or [r.text]
         notes = [MSG_PREVIOUS] if r.previous else []
         if getattr(r, "plain", False):
@@ -302,20 +306,30 @@ class ReplyService:
 
     def _watch(self, stop: threading.Event) -> None:
         watcher = TurnWatcher()
+        started, tries = "", 0
         while not stop.wait(WATCH_INTERVAL):
             try:
-                running, rid = self.reader.turn_state()
+                running, rid, *where = self.reader.turn_state()
             except Exception:
                 log.exception("turn state failed")
                 continue
-            if watcher.feed(running, rid) and not self.translate_last_reply(auto=True):
-                watcher.retry(rid)   # busy with another translation: this reply is not done, try again
+            if self._auto_missed:
+                self._auto_missed = False
+                if tries < AUTO_RETRIES:
+                    watcher.retry(started)
+            if watcher.feed(running, rid, *where):
+                tries = tries + 1 if rid == started else 0
+                started = rid
+                if not self.translate_last_reply(auto=True):
+                    watcher.retry(rid)   # busy with another translation: this reply is not done, try again
 
 
 class TurnWatcher:
     """Decides when a whole Claude turn has finished: Claude was seen writing, then looked idle
     QUIET_POLLS times in a row, and the last reply is not the one already translated.
-    Replies that existed before the watcher started are never translated."""
+    A short reply may be written between two looks: then a newer message number in the same conversation is
+    enough. Opening another conversation or scrolling up also changes the last reply, so the conversation is
+    recognized by its last messages. Replies that existed before the watcher started are never translated."""
 
     def __init__(self, quiet_polls: int = QUIET_POLLS):
         self.quiet_polls = quiet_polls
@@ -323,8 +337,39 @@ class TurnWatcher:
         self.seen_running = False
         self.quiet = 0
         self.done_id = ""
+        self._known: set = set()       # messages seen in the followed conversation
+        self._title = self._last_title = ""
+        self._moved = False
+        self._top = 0                  # number of its newest reply already dealt with
+        self._last_id = ""
 
-    def feed(self, running: bool, reply_id: str) -> bool:
+    def _follow(self, title: str, trail) -> int | None:
+        """Number of the newest reply when it is new in the followed conversation, else None."""
+        if not trail:
+            return None
+        newest = max((n for n, kind, _text in trail if kind == "reply"), default=0)
+        if self._known & set(trail):
+            self._known |= set(trail)
+            if title == self._last_title:       # renamed; for one look the title may belong to the next one
+                self._title = title
+            self._last_title = title
+            return newest if newest > self._top else None
+        if not self._known or (title and title != self._title):       # the first look or another conversation
+            if self._known:
+                self.seen_running = False
+                self._moved = True
+            self._settle(title, trail, newest)
+        return None                    # else: scrolled far up in the same one, or nothing to tell them apart
+
+    def _settle(self, title: str, trail, newest: int) -> None:
+        self._known, self._title, self._last_title, self._top = set(trail), title, title, newest
+
+    def feed(self, running: bool, reply_id: str, title: str = "", trail=()) -> bool:
+        self._moved = False
+        fresh = self._follow(title, trail)
+        same, self._last_id = reply_id == self._last_id, reply_id
+        if self._moved:                # another conversation was opened
+            self.done_id = reply_id
         if not self.started:
             self.started = True
             self.done_id = reply_id
@@ -335,7 +380,11 @@ class TurnWatcher:
             self.quiet = 0
             return False
         if not self.seen_running:
-            return False
+            if fresh is None:
+                self.quiet = 0
+                return False
+            if not same:
+                self.quiet = 0
         self.quiet += 1
         if self.quiet < self.quiet_polls or not reply_id or reply_id == self.done_id:
             return False
@@ -343,6 +392,8 @@ class TurnWatcher:
         self.done_id = reply_id
         self.seen_running = False
         self.quiet = 0
+        if trail:
+            self._settle(title, trail, max((n for n, kind, _text in trail if kind == "reply"), default=0))
         return True
 
     def retry(self, reply_id: str) -> None:

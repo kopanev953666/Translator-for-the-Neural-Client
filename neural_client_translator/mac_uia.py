@@ -169,6 +169,10 @@ class Element:
         return None          # scrolling: not on macOS yet (the conversation is read as drawn)
 
     # --- tree ---
+    def refresh(self) -> None:
+        """Forget what was read, so the next look sees the window as it is now."""
+        self._a = self._kids = None
+
     def _raw_children(self) -> list["Element"]:
         err, kids = AX.AXUIElementCopyAttributeValue(self.ref, "AXChildren", None)
         return [Element(k, self) for k in (kids or [])] if err == 0 else []

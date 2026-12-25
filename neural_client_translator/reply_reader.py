@@ -138,7 +138,7 @@ def pick_feed_actions(items: list[str], running: bool) -> tuple[str, int | None]
                     return SCREEN, None
     if not actions:
         return (STREAMING if running else NO_REPLY), None
-    if running or (replies and replies[-1] > actions[-1]):
+    if running or newest_reply_without_actions(items):
         return PREVIOUS, actions[-1]     # a new reply is being written: the last finished one is before it
     return OK, actions[-1]
 
@@ -832,6 +832,8 @@ class _Session:
 
     def feed_items(self, feed) -> list[tuple[object, str]]:
         """[(element, kind)] of the Claude Code feed, see pick_feed_actions."""
+        if MAC:
+            feed.refresh()       # the callers wait for changes: the messages must be read again, not remembered
         out = []
         for el in self.children(feed):
             kind = "other"
@@ -866,8 +868,10 @@ class _Session:
     @staticmethod
     def _is_reveal_button(el) -> bool:
         """The hidden «Show message actions — Ответ Claude: …» button of a Claude reply."""
-        return el.CurrentControlType == UIA_BUTTON and " — " in (el.CurrentName or "") \
-            and (el.CurrentClassName or "").split() == ["sr-only"] and is_claude_heading(el.CurrentName)
+        classes = (el.CurrentClassName or "").split()
+        hidden = classes == ["sr-only"] or {"pointer-events-none", "w-px"} <= set(classes)    # older, newer Claude
+        return el.CurrentControlType == UIA_BUTTON and hidden and " — " in (el.CurrentName or "") \
+            and is_claude_heading(el.CurrentName)
 
     def _inside_message(self, el, group) -> bool:
         cmp = self.uia.CompareElements
@@ -998,11 +1002,35 @@ def feed_reply_id(names: list[str], kinds: list[str], actions: int) -> str:
     return f"feed|{name}" if name else f"feed|{kinds.count('reply')}|{actions}"
 
 
-def turn_state() -> tuple[bool, str]:
-    """(Claude is writing a reply right now, id of the last finished reply). Never raises."""
+TRAIL = 6                 # messages at the end of the conversation that tell it from another one
+
+
+def _heading(s, article) -> str:
+    """The message's screen-reader heading («Ответ Claude: Snow is…»): its first words, inside it or one level deeper."""
+    kids = s.children(article)
+    for level in (kids, [g for k in kids if k.CurrentControlType == UIA_GROUP for g in s.children(k)]):
+        for k in level:
+            if (k.CurrentAriaRole or "") == "heading":
+                return _name(k)
+    return ""
+
+
+def feed_trail(s, items) -> tuple[tuple[int, str, str], ...]:
+    """The last messages of a Claude Code session as (number, kind, first words), oldest first."""
+    out = []
+    for el, kind in [i for i in items if i[1] in ("reply", "user")][-TRAIL:]:
+        m = re.search(r"(\d+)\s*$", _name(el))
+        if m:
+            out.append((int(m.group(1)), kind, _heading(s, el)))
+    return tuple(out)
+
+
+def turn_state() -> tuple[bool, str, str, tuple]:
+    """(Claude is writing a reply right now, id of the last finished reply, title of Claude's window,
+    feed_trail — empty outside Claude Code sessions). Never raises."""
     hwnd = _claude_hwnd()
     if not hwnd:
-        return False, ""
+        return False, "", "", ()
     try:
         with _Session() as s:
             root = s.uia.ElementFromHandle(hwnd)
@@ -1012,20 +1040,22 @@ def turn_state() -> tuple[bool, str]:
             if feed is not None:          # Claude Code session (see _read_last_reply)
                 items = s.feed_items(feed)
                 kinds = [k for _e, k in items]
-                st, i = pick_feed_actions(kinds, running)
-                if i is not None:
-                    rid = feed_reply_id([_name(e) if k == "reply" else "" for e, k in items], kinds, i)
-                return running, rid
+                names = [_name(e) if k == "reply" else "" for e, k in items]
+                title, trail = _name(root), feed_trail(s, items)
+                if running:
+                    _st, i = pick_feed_actions(kinds, running)
+                    return running, feed_reply_id(names, kinds, i) if i is not None else "", title, trail
+                return running, newest_feed_reply(names, kinds), title, trail
             arts = s.articles(root)
             status, idx = pick_reply([a[1] for a in arts])
             if idx is not None and status in (OK, PREVIOUS):
                 rid = f"{arts[idx][0].CurrentName}|{len(arts)}"
             elif status == STREAMING:
                 running = True
-            return running, rid
+            return running, rid, "", ()
     except Exception:
         log.exception("reading Claude turn state failed")
-        return False, ""
+        return False, "", "", ()
 
 
 def read_last_reply(count: int = 1) -> ReplyRead:
@@ -1095,10 +1125,22 @@ def _combine(reads: list[ReplyRead]) -> ReplyRead:
 
 def newest_reply_without_actions(kinds: list[str]) -> bool:
     """The newest Claude reply in the feed has no actions (no Copy button) yet. Claude Code adds the actions
-    of a just finished reply a moment later; until then the reply before it would be taken by mistake."""
-    replies = [i for i, k in enumerate(kinds) if k == "reply"]
+    of a just finished reply a moment later; until then the reply before it would be taken by mistake.
+    The same when the user's message is the last one with nothing recognized after it: the actions above it
+    belong to an older reply."""
+    messages = [i for i, k in enumerate(kinds) if k in ("reply", "user")]
     actions = [i for i, k in enumerate(kinds) if k == "actions"]
-    return bool(replies) and (not actions or replies[-1] > actions[-1])
+    return "reply" in kinds and (not actions or messages[-1] > actions[-1])
+
+
+def newest_feed_reply(names: list[str], kinds: list[str]) -> str:
+    """Id of the reply to the user's last message («feed|Сообщение 29»), "" while there is none yet. It does not
+    depend on the reply's actions: Claude adds them later and changes how they look."""
+    replies = [i for i, k in enumerate(kinds) if k == "reply"]
+    users = [i for i, k in enumerate(kinds) if k == "user"]
+    if not replies or (users and users[-1] > replies[-1]):
+        return ""
+    return f"feed|{names[replies[-1]]}" if names[replies[-1]] else ""
 
 
 def _read_from_feed(s, root, feed, count: int = 1) -> ReplyRead:
@@ -1277,7 +1319,7 @@ def _mac_claude_to_front():
 def _clipboard_seq() -> int:
     if MAC:
         from . import macos
-        return macos.clipboard_seq()
+        return macos.clipboard_seq() + 1      # 0 is a real count there: nothing copied since the Mac started
     import ctypes
     return int(ctypes.windll.user32.GetClipboardSequenceNumber())
 

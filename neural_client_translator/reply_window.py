@@ -572,7 +572,11 @@ class ReplyWindow:
 
     def show(self) -> None:
         first = not self.visible
-        self.win.deiconify()
+        if sys.platform == "darwin":
+            from . import macos
+            macos.show_quietly(self.win)      # Claude keeps the keyboard
+        else:
+            self.win.deiconify()
         if first or not self._dragged:
             self._place()
         elif self._size is None:          # moved, never resized: keep the place, fit the height to the new text

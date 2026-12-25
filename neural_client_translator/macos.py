@@ -203,6 +203,37 @@ def make_no_activate(win) -> None:
         log.exception("window style not set")
 
 
+_quiet = False
+_quiet_ready = False
+
+
+def show_quietly(win) -> None:
+    """Show a hidden Tk window and leave the active program as it is. Tk makes its own program the active one
+    whenever it shows a window (also a "noActivates" one): that single request is ignored meanwhile."""
+    global _quiet, _quiet_ready
+    if not _quiet_ready:
+        try:
+            import objc
+            from AppKit import NSApplication
+            cls = type(NSApplication.sharedApplication())        # Tk's own TKApplication
+
+            def activateIgnoringOtherApps_(self, flag):          # noqa: N802 — the Objective-C name
+                if not _quiet:
+                    objc.super(cls, self).activateIgnoringOtherApps_(flag)
+
+            objc.classAddMethods(cls, [objc.selector(activateIgnoringOtherApps_, signature=b"v@:Z",
+                                                     selector=b"activateIgnoringOtherApps:")])
+        except Exception:
+            log.exception("windows will take the focus when shown")
+        _quiet_ready = True
+    _quiet = True
+    try:
+        win.deiconify()
+        win.update_idletasks()
+    finally:
+        _quiet = False
+
+
 KEY_WINDOW_TITLE = "NeuralClientTranslator input"   # the one borderless Tk window that may take the keyboard
 _key_patch = False
 
