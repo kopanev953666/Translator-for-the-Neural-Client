@@ -26,7 +26,7 @@ from .reply_translate import translate_card, translate_markdown
 
 log = logging.getLogger(__name__)
 
-WATCH_INTERVAL = 1.5       # seconds between looks at the Claude window in auto mode
+WATCH_INTERVAL = 1.0       # seconds between looks at the Claude window in auto mode
 QUIET_POLLS = 2            # Claude must look idle this many times in a row before the turn counts as finished
 AUTO_RETRIES = 3           # a reply that could not be read yet is tried again this many times
 MAX_CHARS = 20000          # longer replies are cut (free translators would refuse anyway)
@@ -254,6 +254,7 @@ class ReplyService:
         limit = min((n for n, c in zip(limits, cut) if c), default=MAX_CHARS)
         translator = _Tracked(self.make_translator(s))   # a fresh instance: last_used stays per request
         src, dst = s.target_lang, s.source_lang    # the reply is in the language we translate into
+        began = time.monotonic()
         try:
             tr = lambda x: translate_markdown(x, lambda y: _send(translator, y, src, dst)) if x.strip() else x
             result = titled([tr(t[:n]) for t, n in zip(texts, limits)], previous)
@@ -265,6 +266,7 @@ class ReplyService:
             self._show_error(str(e))
             return
         used = getattr(translator, "last_used", "") or getattr(translator, "name", "")
+        log.info("reply translated in %.1f s: %s", time.monotonic() - began, ", ".join(translator.engines))
         footer = _T("Переводчик: {used}", used=used) if used else ""
         if any(cut):
             footer += _T(" · показаны первые {limit} символов", limit=limit) + (_T(" каждого ответа") if len(texts) > 1 else "")

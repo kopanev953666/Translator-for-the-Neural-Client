@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from .i18n import _T
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
 import requests
@@ -17,6 +19,9 @@ MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 MYMEMORY_CHUNK = 450       # characters: a piece size for split_for_limit
 YANDEX_LIMIT = 10_000     # characters of source text per Yandex Translate request
 MYMEMORY_BYTES = 500       # MyMemory accepts up to 500 bytes of UTF-8 in q (Cyrillic: 2 bytes a letter, CJK: 3)
+MYMEMORY_PARALLEL = 4      # requests at a time: one after another a long reply took half a minute
+GOOGLE_REST = 300          # seconds without asking Google after its «too many requests»
+MYMEMORY_REST = 1800      # the same after MyMemory's daily limit
 TIMEOUT = 15
 
 MSG_NO_KEY = _T("Не задан ключ Yandex Cloud — откройте Настройки")
@@ -72,8 +77,11 @@ class YandexTranslator:
 
 class GoogleFreeTranslator:
     name = "Google"
+    rest_until = 0.0           # shared by all instances: a new one is made for every reply
 
     def translate(self, text: str, source: str, target: str) -> str:
+        if time.monotonic() < GoogleFreeTranslator.rest_until:
+            raise TranslationError(_T("Google временно отказывает: слишком много запросов (код 429)"))
         params = {"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text}
         try:
             resp = requests.get(FREE_TRANSLATE_URL, params=params, timeout=TIMEOUT)
@@ -82,6 +90,7 @@ class GoogleFreeTranslator:
         except requests.RequestException:
             raise TranslationError(_T("Ошибка запроса к Google")) from None
         if resp.status_code == 429:
+            GoogleFreeTranslator.rest_until = time.monotonic() + GOOGLE_REST
             raise TranslationError(_T("Google временно отказывает: слишком много запросов (код 429)"))
         if resp.status_code != 200:
             raise TranslationError(_T("Google вернул ошибку (код {status_code})", status_code=resp.status_code))
@@ -163,8 +172,11 @@ def split_for_limit(text: str, limit: int = MYMEMORY_CHUNK) -> list[str]:
 class MyMemoryTranslator:
     """Free MyMemory API, no key (about 5000 characters a day per computer)."""
     name = "MyMemory"
+    rest_until = 0.0
 
     def _one(self, text: str, source: str, target: str) -> str:
+        if time.monotonic() < MyMemoryTranslator.rest_until:
+            raise TranslationError(_T("MyMemory: дневной лимит бесплатных переводов исчерпан"))
         try:
             resp = requests.get(MYMEMORY_URL, params={"q": text, "langpair": f"{source}|{target}"}, timeout=TIMEOUT)
         except (requests.ConnectionError, requests.Timeout):
@@ -172,6 +184,7 @@ class MyMemoryTranslator:
         except requests.RequestException:
             raise TranslationError(_T("Ошибка запроса к MyMemory")) from None
         if resp.status_code == 429:
+            MyMemoryTranslator.rest_until = time.monotonic() + MYMEMORY_REST
             raise TranslationError(_T("MyMemory: дневной лимит бесплатных переводов исчерпан"))
         if resp.status_code != 200:
             raise TranslationError(_T("MyMemory вернул ошибку (код {status_code})", status_code=resp.status_code))
@@ -182,14 +195,15 @@ class MyMemoryTranslator:
         except (ValueError, KeyError, TypeError):
             raise TranslationError(_T("MyMemory вернул непонятный ответ")) from None
         if data.get("quotaFinished") or status == 429 or (isinstance(out, str) and out.startswith("MYMEMORY WARNING")):
+            MyMemoryTranslator.rest_until = time.monotonic() + MYMEMORY_REST
             raise TranslationError(_T("MyMemory: дневной лимит бесплатных переводов исчерпан"))
         if status != 200 or not isinstance(out, str) or not out.strip():
             raise TranslationError(_T("MyMemory не смог перевести (код {status})", status=status))
         return out
 
     def translate(self, text: str, source: str, target: str) -> str:
-        """Lines are kept: they go in batches of up to MYMEMORY_CHUNK characters; a longer line is cut."""
-        from .reply_translate import translate_lines
+        """Lines are kept: they go in batches as large as MyMemory takes, a few at a time; a longer line is cut."""
+        from .reply_translate import batch_lines, translate_lines
 
         def piece(chunk: str) -> str:
             if not chunk.strip():
@@ -203,7 +217,15 @@ class MyMemoryTranslator:
         lines = text.strip().split("\n")
         if len(lines) == 1:
             return piece(lines[0])
-        return "\n".join(translate_lines(lines, piece, MYMEMORY_BYTES // 3))
+        widest = max(utf8_len(line) / len(line) for line in lines if line)       # bytes a character
+        limit = int(MYMEMORY_BYTES / widest)
+        batches = batch_lines(lines, limit)
+        with ThreadPoolExecutor(MYMEMORY_PARALLEL) as pool:
+            results = list(pool.map(lambda b: translate_lines([lines[i] for i in b], piece, limit), batches))
+        for batch, done in zip(batches, results):
+            for i, line in zip(batch, done):
+                lines[i] = line
+        return "\n".join(lines)
 
 
 class FreeTranslator:
