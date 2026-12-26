@@ -188,6 +188,8 @@ class Element:
                 for k in kids:
                     flat += k._unwrapped()
                 kids = flat
+            elif self._is_next_step_box():
+                kids = [k._as_text() for k in kids]
             self._kids = kids
         return self._kids
 
@@ -205,6 +207,26 @@ class Element:
         return self.role == "AXGroup" and self.CurrentClassName.split() == ["contents"] and any(
             k.role == "AXGroup" and any(b.role == "AXButton" for b in k._raw_children())
             for k in self._raw_children())
+
+    def _as_text(self) -> "Element":
+        """A paragraph of the next-step box is a group around its text on macOS: shown as one text, as on Windows.
+        Groups with buttons and texts for the screen reader stay as they are."""
+        if self.role != "AXGroup" or self.subrole or "sr-only" in self.CurrentClassName.split():
+            return self
+        words, todo = [], self._raw_children()
+        while todo:
+            el = todo.pop(0)
+            if el.role == "AXButton":
+                return self
+            if el.role == "AXStaticText":
+                words.append(el.CurrentName)
+            else:
+                todo[:0] = el._raw_children()
+        if not "".join(words).strip():
+            return self
+        text = Element(self.ref, self._parent)
+        text._a, text._kids = {"AXRole": "AXStaticText", "AXValue": "".join(words)}, []
+        return text
 
     def _is_plain_wrapper(self) -> bool:
         return self.role == "AXGroup" and not self.subrole and not self.CurrentName and not self.CurrentClassName

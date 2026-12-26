@@ -228,22 +228,60 @@ class MyMemoryTranslator:
         return "\n".join(lines)
 
 
+def backup_engine(choice: str, source: str, target: str):
+    """The downloaded offline translator that steps in when the online service fails, or None.
+    A chosen one that is not there (or cannot run on this computer) is replaced by the other."""
+    from . import offline_translate, precise_translate
+    if choice == "none":
+        return None
+    precise = precise_translate.ready(source, target)
+    light = offline_translate.ready(source, target)
+    if precise and (choice == "precise" or not light or (choice == "auto" and not precise_translate.slow())):
+        return precise_translate.PreciseTranslator()
+    return offline_translate.OfflineTranslator() if light else None
+
+
+class WithOfflineBackup:
+    """An online translator; when it fails, the downloaded offline one."""
+
+    def __init__(self, online: Translator, choice: str):
+        self.online = online
+        self.choice = choice
+        self.name = online.name
+        self.last_used = ""
+
+    def translate(self, text: str, source: str, target: str) -> str:
+        try:
+            result = self.online.translate(text, source, target)
+        except VTError as e:
+            backup = backup_engine(self.choice, source, target)
+            if backup is None:
+                raise
+            try:
+                result = backup.translate(text, source, target)
+            except VTError as e2:
+                raise type(e2)(f"{self.online.name}: {e}; {backup.name}: {e2}") from None
+            self.last_engine = engine_name(backup)
+            self.last_used = _T("{used} ({name} недоступен: {e})", used=self.last_engine, name=self.online.name, e=e)
+            return result
+        self.last_used = self.last_engine = engine_name(self.online)
+        return result
+
+
 class FreeTranslator:
     """Free translation without a key: Google first, MyMemory if Google refuses."""
     name = _T("бесплатный")
 
-    def __init__(self, engines: list | None = None):
-        self.offline_backup = engines is None      # the downloaded offline translator, when both services fail
+    def __init__(self, engines: list | None = None, offline_backup: str = "auto"):
+        # the downloaded offline translator, when both services fail
+        self.offline_backup = offline_backup if engines is None else "none"
         self.engines = engines if engines is not None else [GoogleFreeTranslator(), MyMemoryTranslator()]
         self.last_used: str = ""
 
     def translate(self, text: str, source: str, target: str) -> str:
         errors: list[tuple[str, VTError]] = []
-        engines = self.engines
-        if self.offline_backup:
-            from . import offline_translate
-            if offline_translate.ready(source, target):
-                engines = engines + [offline_translate.OfflineTranslator()]
+        backup = backup_engine(self.offline_backup, source, target)
+        engines = self.engines + ([backup] if backup else [])
         for engine in engines:
             try:
                 result = engine.translate(text, source, target)
@@ -297,16 +335,20 @@ def engine_name(translator) -> str:
 
 def make_translator(s) -> Translator:
     if s.translator == "yandex":
-        return YandexTranslator(s.yandex_api_key, s.yandex_folder_id)
+        return WithOfflineBackup(YandexTranslator(s.yandex_api_key, s.yandex_folder_id), s.offline_backup)
     if s.translator == "free":
-        return FreeTranslator()
-    if s.translator == "offline":
+        return FreeTranslator(offline_backup=s.offline_backup)
+    if s.translator == "precise":
+        from . import precise_translate
+        if precise_translate.pair_ok(s.source_lang, s.target_lang):      # never goes online by itself
+            return precise_translate.PreciseTranslator()
+    if s.translator in ("offline", "precise"):
         from . import offline_translate
         if offline_translate.packs_for(s.source_lang, s.target_lang):    # never goes online by itself
             return offline_translate.OfflineTranslator()
-        return FreeTranslator()                                          # no pack for this language
+        return FreeTranslator(offline_backup=s.offline_backup)           # no pack for this language
     primary = YandexTranslator(s.yandex_api_key, s.yandex_folder_id) if s.yandex_api_key else None
-    return AutoTranslator(primary, FreeTranslator())
+    return AutoTranslator(primary, FreeTranslator(offline_backup=s.offline_backup))
 
 
 def translate_text(t: Translator, text: str, source: str, target: str) -> str:

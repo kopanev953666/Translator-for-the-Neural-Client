@@ -296,7 +296,14 @@ class NextStep:
 
 def next_step_from(parts: list[tuple[str, str]]) -> NextStep | None:
     """parts: the box's own children in order, (kind, name) with kind "text", "close" (its ✕ button) or
-    "option" (an answer button). Text before ✕ is the recap, after it the question. A box of buttons alone counts."""
+    "option" (an answer button). Text before ✕ is the recap, after it the question. A box of buttons alone counts.
+    While Claude waits for the answer the box has no ✕: then its buttons are "answer" (surely answer buttons, by
+    their look) and the last text is the question."""
+    texts = [n.strip() for k, n in parts if k == "text" and n.strip()]
+    answers = [n.strip() for k, n in parts if k == "answer" and n.strip()]
+    if texts and answers and not any(k == "close" for k, _n in parts):
+        return NextStep(" ".join(texts[:-1]), texts[-1], answers)
+    parts = [("option" if k == "answer" else k, n) for k, n in parts]
     # the question may be in the reply itself: then the box holds only the answer buttons and ✕
     if not any(k == "close" for k, _n in parts) or \
             not any(k in ("text", "option") and n.strip() for k, n in parts):
@@ -803,6 +810,8 @@ class _Session:
                     if ct == UIA_BUTTON:
                         name = (k.CurrentName or "").strip()
                         parts.append(("close" if name.lower() in CLOSE_NAMES else "other", name))
+                    elif ct == UIA_GROUP and (answers := self.answer_buttons(k)):
+                        parts += [("answer", n) for n in answers]
                     elif ct == UIA_GROUP:
                         found = k.FindAll(TREE_SCOPE_DESCENDANTS,
                                           self.uia.CreatePropertyCondition(UIA_CONTROL_TYPE_PROPERTY, UIA_BUTTON))

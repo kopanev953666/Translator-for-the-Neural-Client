@@ -15,6 +15,7 @@ import importlib.util
 import logging
 import re
 import shutil
+import sys
 import threading
 import zipfile
 from pathlib import Path
@@ -49,10 +50,17 @@ BATCH = 16
 
 # what must reach the result unchanged: [[N]] marks, `code`, web addresses
 KEEP = re.compile(r"\[\[\d+\]\]|`[^`\n]+`|https?://[^\s)\]]+")
-LINK_LABEL = re.compile(r"\[([^\[\]\n]+)(\[\[\d+\]\])")      # "[label[[1]]": a link after reply_translate
+LINK_LABEL = re.compile(r"\[((?:[^\[\]\n]|\[\[\d+\]\])+)(\[\[\d+\]\])")      # "[label[[1]]": a link after reply_translate
 PLACEHOLDER = re.compile(r"ZQ(\d+)")
 SENTENCE_END = re.compile(r"(?<=[.!?…])(\s+)|(?<=[。！？])(\s*)")
 LETTER = re.compile(r"[^\W\d_]")
+
+# Words in another alphabet inside an English text (quoted names and phrases): the English models turn them into
+# nonsense, so they stay as written. File names go whole («Плакат.html»); a phrase goes with its punctuation.
+_OTHER = "\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+_OTHER_WORD = rf"[\w./\\-]*[{_OTHER}](?:[\w./\\-]*[\w])?"
+FOREIGN = re.compile(rf"{_OTHER_WORD}(?:[ ,.!?:;…—–-]+{_OTHER_WORD})*")
+FOREIGN_BASE = 900_000     # numbers of their [[N]] marks, far from those of reply_translate
 
 _lock = threading.Lock()
 _install_lock = threading.Lock()      # a reopened Settings window must not download the same file twice at once
@@ -195,6 +203,12 @@ def ensure_ready(a: str, b: str, progress: Callable[[str], None]) -> None:
         install_packs(a, b, progress)
 
 
+def cpu_options() -> dict:
+    """macOS: with several threads CTranslate2 4.9.4 (Intel build) returned broken, changing sentences and was
+    3-5 times slower; with one thread the result is right."""
+    return {"intra_threads": 1} if sys.platform == "darwin" else {}
+
+
 def _load(pair: tuple[str, str]) -> Callable[[list[str]], list[str]]:
     import ctranslate2
     import sentencepiece
@@ -203,7 +217,7 @@ def _load(pair: tuple[str, str]) -> Callable[[list[str]], list[str]]:
     with _lock:
         if str(d) not in _models:
             _models[str(d)] = (
-                ctranslate2.Translator(str(d / "model"), device="cpu", compute_type="int8"),
+                ctranslate2.Translator(str(d / "model"), device="cpu", compute_type="int8", **cpu_options()),
                 sentencepiece.SentencePieceProcessor(model_file=str(d / "sentencepiece.model")))
         model, sp = _models[str(d)]
 
@@ -227,6 +241,22 @@ def _sentences(text: str) -> list[str]:
         gap = next((g for g in parts[i + 1:i + 3] if g is not None), "")
         flat[-1] += gap
     return flat
+
+
+def hide_foreign(text: str) -> tuple[str, list[str]]:
+    kept: list[str] = []
+
+    def take(m: re.Match) -> str:
+        kept.append(m.group(0))
+        return f"[[{FOREIGN_BASE + len(kept) - 1}]]"
+
+    return FOREIGN.sub(take, text), kept
+
+
+def show_foreign(text: str, kept: list[str]) -> str:
+    for i, words in enumerate(kept):
+        text = text.replace(f"[[{FOREIGN_BASE + i}]]", words)
+    return text
 
 
 def translate_with(text: str, run: Callable[[list[str]], list[str]]) -> str:
@@ -311,7 +341,8 @@ class OfflineTranslator:
         if not need or not ready(source, target):
             raise TranslationError(_T("Офлайн-переводчик не скачан — выберите его в Настройках"))
         try:
-            out = translate_with(text, _load(need[0]))
+            body, kept = hide_foreign(text) if source == "en" else (text, [])
+            out = show_foreign(translate_with(body, _load(need[0])), kept)
         except Exception:
             log.exception("offline translation failed")
             raise TranslationError(_T("Офлайн-переводчик не смог перевести")) from None

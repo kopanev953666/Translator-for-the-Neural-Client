@@ -22,7 +22,7 @@ from typing import Callable
 
 MAC = sys.platform == "darwin"     # macOS: system parts from macos.py / mac_*.py
 
-from . import autostart, donate, i18n, pipeline
+from . import autostart, donate, i18n, pipeline, precise_translate
 from .audio import Recorder
 from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, auto_allowed, load_settings, save_settings
 from .errors import InsertError, VTError
@@ -62,7 +62,22 @@ RATES = {-20: _T("Медленнее"), 0: _T("Обычная"), 20: _T("Быс�
 TRANSLATORS = {"auto": _T("Авто: Яндекс, если есть ключ, иначе бесплатный"),
                "yandex": _T("Только Яндекс (нужен ключ)"),
                "free": _T("Только бесплатный (без ключа)"),
-               "offline": _T("На компьютере, без интернета (нужно скачать)")}
+               "offline": _T("На компьютере, без интернета (нужно скачать)"),
+               "precise": _T("На компьютере, точный (видеокарта, 1,4 ГБ)")}
+# what steps in when the online translator does not answer
+BACKUPS = {"auto": _T("Авто: точный, если скачан, иначе лёгкий"),
+           "precise": _T("Точный (видеокарта, 1,4 ГБ)"),
+           "offline": _T("Лёгкий (словари, 130–350 МБ)"),
+           "none": _T("Не переключаться")}
+if not precise_translate.supported():
+    del TRANSLATORS["precise"], BACKUPS["precise"]
+    BACKUPS["auto"] = _T("Авто: лёгкий, если скачан")
+
+
+def shown_translator(key: str) -> str:
+    """A saved "precise" on a computer that cannot run it works as "offline": Settings must show and save that,
+    not an empty box that turns into the online "auto"."""
+    return key if key in TRANSLATORS else "offline"
 
 
 def reply_label(lang: str) -> str:
@@ -1087,14 +1102,18 @@ class SettingsWindow:
         w.title(_T("Translator for the Neural Client — настройки"))
         w.resizable(False, False)
         w.protocol("WM_DELETE_WINDOW", self.close)
-        # two tabs: everything else / keys (all in one page the window was taller than many screens)
+        # three tabs: general / translation / keys (all in one page the window was taller than many screens)
         tabs = ttk.Notebook(w)
         tabs.pack(fill="both", expand=True, padx=8, pady=(8, 0))
-        f = ttk.Frame(tabs, padding=14)
+        f = general = ttk.Frame(tabs, padding=14)
         f.columnconfigure(1, weight=1)
+        translation = ttk.Frame(tabs, padding=14)
+        translation.columnconfigure(1, weight=1)
         keys_tab = ttk.Frame(tabs, padding=14)
         keys_tab.columnconfigure(1, weight=1)
-        tabs.add(f, text=_T("Основные"))
+        tabs.add(general, text=_T("Основные"))
+        tabs.add(translation, text=_T("Перевод"))
+        self._show_translation = lambda: tabs.select(translation)
         tabs.add(keys_tab, text=_T("Клавиши"))
         self._row = 0
 
@@ -1144,15 +1163,19 @@ class SettingsWindow:
         self._prev_engine = s.stt_engine
         self._prev_model = s.whisper_model
 
+        f = translation                   # row(), combo() and section() below put things on this tab
         section(_T("Перевод"))
-        self.tr_var, tr = combo(list(TRANSLATORS.values()), TRANSLATORS.get(s.translator, ""))
-        row(_T("Переводчик"), tr)
+        self.tr_var, tr = combo(list(TRANSLATORS.values()), TRANSLATORS[shown_translator(s.translator)])
+        row(_T("Переводчик по умолчанию"), tr)
         self.tr_combo = tr
-        self.tr_progress = ttk.Label(f, text="", wraplength=380)
+        backup = s.offline_backup if s.offline_backup in BACKUPS else "auto"
+        self.backup_var, self.backup_combo = combo(list(BACKUPS.values()), BACKUPS[backup])
+        row(_T("Если онлайн не отвечает"), self.backup_combo, _T("Какой офлайн-переводчик включится вместо него"))
+        self.tr_progress = ttk.Label(f, text="", wraplength=560)
         self.tr_progress.grid(row=self._row, column=0, columnspan=2, sticky="w")
         self._row += 1
-        self._prev_translator = s.translator
-        for box in (tr, src, dst):
+        self._prev_translator, self._prev_backup = shown_translator(s.translator), backup
+        for box in (tr, self.backup_combo, src, dst):
             box.bind("<<ComboboxSelected>>", lambda e: self._translator_changed(), add="+")
         self.key_var = tk.StringVar(value=s.yandex_api_key)
         self.key_entry = ttk.Entry(f, textvariable=self.key_var, show="•", width=46)
@@ -1166,6 +1189,7 @@ class SettingsWindow:
         self.folder_var = tk.StringVar(value=s.yandex_folder_id)
         row(_T("Идентификатор каталога (необязательно)"), ttk.Entry(f, textvariable=self.folder_var, width=46))
 
+        f = general
         section(_T("Вставка"))
         self.target_var = tk.StringVar(value=s.insert_target)
         tf = ttk.Frame(f)
@@ -1213,6 +1237,7 @@ class SettingsWindow:
         self.update_note.grid(row=self._row, column=0, columnspan=2, sticky="w")
         self._row += 1
 
+        f = translation
         section(_T("Перевод ответов Claude (без расхода лимита Claude)"))
         self.count_var, count_cb = combo(list(REPLY_COUNTS.values()),
                                          REPLY_COUNTS.get(s.reply_count, REPLY_COUNTS[0]))
@@ -1301,6 +1326,7 @@ class SettingsWindow:
         self.engine_cb.state(["disabled"])
         self.model_cb.state(["disabled"])
         self.tr_combo.state(["disabled"])
+        self.backup_combo.state(["disabled"])
         self._set_progress(_T("Готовлю распознавание на компьютере…"))
         post = self.app.post
 
@@ -1324,6 +1350,7 @@ class SettingsWindow:
         self.engine_cb.state(["!disabled", "readonly"])
         self.model_cb.state(["!disabled", "readonly"])
         self.tr_combo.state(["!disabled", "readonly"])
+        self.backup_combo.state(["!disabled", "readonly"])
         if error:
             self.engine_var.set(STT_ENGINES[self._prev_engine])
             self.model_var.set(WHISPER_MODELS.get(self._prev_model, WHISPER_MODELS["small"]))
@@ -1342,32 +1369,50 @@ class SettingsWindow:
         if self.win.winfo_exists():
             self.tr_progress.config(text=text, foreground=color)
 
-    def _report_translator_state(self) -> bool:
-        """Write what the offline choice means now; True when something still has to be downloaded."""
-        if self._translator() != "offline":
-            self._set_tr_progress("")
-            return False
+    def _backup(self) -> str:
+        return self._key_of(BACKUPS, self.backup_var.get(), "auto")
+
+    def _offline_state(self, choice: str) -> tuple[str, str, bool]:
+        """(text, colour, something still has to be downloaded) for an offline choice; other choices say nothing."""
+        if choice not in ("offline", "precise"):
+            return "", "", False
         from . import offline_translate
         pair = self._pair()
+        ok = _T("Перевод на компьютере готов, интернет для него не нужен")
+        missing = _T("Офлайн-переводчик ещё не скачан")
+        if choice == "precise" and precise_translate.pair_ok(*pair):
+            if not precise_translate.ready(*pair):
+                return missing, ERR, True
+            if precise_translate.slow():
+                return _T("Точный переводчик готов, но на этом компьютере работает медленно"), "", False
+            return ok, OK, False
         if not offline_translate.packs_for(*pair):
-            self._set_tr_progress(_T("Для этой пары языков офлайн-перевода нет — будет использоваться "
-                                     "бесплатный онлайн-переводчик"))
-            return False
+            return (_T("Для этой пары языков офлайн-перевода нет — будет использоваться "
+                       "бесплатный онлайн-переводчик"), "", False)
         if offline_translate.ready(pair[0], pair[1]) and offline_translate.ready(pair[1], pair[0]):
-            self._set_tr_progress(_T("Перевод на компьютере готов, интернет для него не нужен"), OK)
-            return False
-        self._set_tr_progress(_T("Офлайн-переводчик ещё не скачан"), ERR)
-        return True
+            return ok, OK, False
+        return missing, ERR, True
+
+    def _report_translator_state(self) -> bool:
+        """Write what the offline choices mean now; True when something still has to be downloaded."""
+        main, backup = self._offline_state(self._translator()), self._offline_state(self._backup())
+        text, color, _missing = backup if backup[2] or not main[0] else main
+        if main[2]:
+            text, color, _missing = main
+        self._set_tr_progress(text, color)
+        return main[2] or backup[2]
 
     def _translator_changed(self) -> None:
         if not self._report_translator_state():
-            self._prev_translator = self._translator()
+            self._prev_translator, self._prev_backup = self._translator(), self._backup()
             return
         if self._busy:
             return
         pair = self._pair()
+        wanted = [c for c in dict.fromkeys((self._translator(), self._backup())) if self._offline_state(c)[2]]
         self._busy = True
-        boxes = (self.tr_combo, self.engine_cb, self.model_cb)
+        self._show_translation()          # the download is shown there; a language is changed on another tab
+        boxes = (self.tr_combo, self.backup_combo, self.engine_cb, self.model_cb)
         self.save_btn.state(["disabled"])
         for box in boxes:
             box.state(["disabled"])
@@ -1375,8 +1420,13 @@ class SettingsWindow:
 
         def job():
             from . import offline_translate
+            show = lambda m: post(self._set_tr_progress, m)
             try:
-                offline_translate.ensure_ready(*pair, lambda m: post(self._set_tr_progress, m))
+                for choice in wanted:
+                    if choice == "precise" and precise_translate.pair_ok(*pair):
+                        precise_translate.ensure_ready(show)
+                    else:
+                        offline_translate.ensure_ready(*pair, show)
                 post(self._translator_done, None)
             except VTError as e:
                 post(self._translator_done, str(e))
@@ -1392,13 +1442,14 @@ class SettingsWindow:
         if not self.win.winfo_exists():
             return
         self.save_btn.state(["!disabled"])
-        for box in (self.tr_combo, self.engine_cb, self.model_cb):
+        for box in (self.tr_combo, self.backup_combo, self.engine_cb, self.model_cb):
             box.state(["!disabled", "readonly"])
         if error:
             self.tr_var.set(TRANSLATORS.get(self._prev_translator, TRANSLATORS["auto"]))
+            self.backup_var.set(BACKUPS[self._prev_backup])
             self._set_tr_progress(error, ERR)
         else:
-            self._prev_translator = self._translator()
+            self._prev_translator, self._prev_backup = self._translator(), self._backup()
             self._report_translator_state()
 
     def collect(self) -> Settings:
@@ -1418,6 +1469,7 @@ class SettingsWindow:
             stt_engine=self._engine(),
             whisper_model=self._model(),
             translator=self._key_of(TRANSLATORS, self.tr_var.get(), "auto"),
+            offline_backup=self._backup(),
             yandex_api_key=self.key_var.get().strip(),
             yandex_folder_id=self.folder_var.get().strip(),
             insert_target=self.target_var.get(),
@@ -1992,6 +2044,7 @@ class App:
                 self.tray.stop()
             except Exception:
                 pass
+        threading.Thread(target=precise_translate.SERVER.stop, daemon=True).start()
         try:
             self.replies.stop()
             self.speaker.stop()
@@ -2208,6 +2261,16 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except Exception:
             log.exception("offline translator does not work")
+            return 1
+    if argv[:1] == ["--check-precise-translator"]:    # diagnostics: translate with Hy-MT3 (after its download)
+        _setup_logging()
+        try:
+            precise_translate.ensure_ready(lambda m: log.info("%s", m))
+            there, _speed = precise_translate.SERVER.ask("Hello, how are you?", "en", "ru")
+            log.info("accurate translator: %s, back: %s", there, precise_translate.SERVER.ask(there, "ru", "en"))
+            return 0
+        except Exception:
+            log.exception("accurate translator does not work")
             return 1
     parser = argparse.ArgumentParser(prog="neural_client_translator", description=APP_TITLE)
     parser.add_argument("--selftest", action="store_true", help=_T("показать значок и окна и закрыться через 2 с"))

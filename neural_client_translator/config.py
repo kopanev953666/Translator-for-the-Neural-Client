@@ -49,7 +49,8 @@ class Settings:
     target_lang: str = "en"
     stt_engine: str = "google"        # "yandex" | "whisper" | "google"
     whisper_model: str = "small"      # "base" | "small" | "medium"
-    translator: str = "auto"          # "auto" | "yandex" | "free"
+    translator: str = "auto"          # "auto" | "yandex" | "free" | "offline" | "precise"
+    offline_backup: str = "auto"      # when the online service fails: "auto" | "precise" | "offline" | "none"
     # plain in memory; on disk only as "yandex_api_key_enc"; hidden from repr/str
     yandex_api_key: str = field(default="", repr=False)
     yandex_folder_id: str = ""
@@ -107,7 +108,8 @@ def _version_tuple(text: str) -> tuple[int, ...]:
 CHOICES = {
     "stt_engine": ("google", "yandex", "whisper"),
     "whisper_model": ("base", "small", "medium"),
-    "translator": ("auto", "yandex", "free", "offline"),
+    "translator": ("auto", "yandex", "free", "offline", "precise"),
+    "offline_backup": ("auto", "precise", "offline", "none"),
     "insert_target": ("claude", "active"),
     "tts_engine": ("neural", "windows"),
     "tts_voice": ("female", "male"),
