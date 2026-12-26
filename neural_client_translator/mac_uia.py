@@ -126,12 +126,27 @@ class Element:
             return sub
         if self.role == "AXCheckBox":
             return CHECKBOX, "checkbox"
-        if self.role == "AXGroup" and self.subrole == "AXApplicationGroup" and self._holds_articles():
+        if self.role == "AXGroup" and self.subrole == "AXApplicationGroup" and (
+                self._is_message_list() or self._holds_articles()):
             return GROUP, "feed"
         return _ROLES.get(self.role, (GROUP, ""))
 
     def _holds_articles(self) -> bool:
         return any(k.subrole == "AXDocumentArticle" for k in self.children())
+
+    def _is_message_list(self) -> bool:
+        """The feed by its place, for when no message is loaded with its number (a long turn): a named group
+        without classes in the session's group ("isolate"). Its own role is told only in Claude's language."""
+        if self.CurrentClassName or not self.CurrentName:
+            return False
+        p = self.parent()
+        for _ in range(4):
+            if p is None:
+                return False
+            if p.subrole == "AXApplicationGroup":
+                return "isolate" in p.CurrentClassName.split()
+            p = p.parent()
+        return False
 
     @property
     def CurrentControlType(self) -> int:
@@ -184,9 +199,12 @@ class Element:
         if self._kids is None:
             kids = self._raw_children()
             if self.role == "AXGroup" and self.subrole == "AXApplicationGroup":
-                flat = []
+                flat, messages = [], self._is_message_list()
                 for k in kids:
-                    flat += k._unwrapped()
+                    if messages and k._is_plain_wrapper():       # around everything, whatever is loaded in it
+                        flat += [e for x in k._raw_children() for e in x._unwrapped()]
+                    else:
+                        flat += k._unwrapped()
                 kids = flat
             elif self._is_next_step_box():
                 kids = [k._as_text() for k in kids]

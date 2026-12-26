@@ -1142,13 +1142,18 @@ def newest_reply_without_actions(kinds: list[str]) -> bool:
     return "reply" in kinds and (not actions or messages[-1] > actions[-1])
 
 
+FEED_END = "feed|end"     # a finished reply whose beginning (with the message's name) is not loaded
+
+
 def newest_feed_reply(names: list[str], kinds: list[str]) -> str:
     """Id of the reply to the user's last message («feed|Сообщение 29»), "" while there is none yet. It does not
     depend on the reply's actions: Claude adds them later and changes how they look."""
     replies = [i for i, k in enumerate(kinds) if k == "reply"]
     users = [i for i, k in enumerate(kinds) if k == "user"]
     if not replies or (users and users[-1] > replies[-1]):
-        return ""
+        # after a long turn Claude keeps only the end of its reply loaded: its actions, without its heading
+        actions = [i for i, k in enumerate(kinds) if k == "actions"]
+        return FEED_END if actions and (not users or actions[-1] > users[-1]) else ""
     return f"feed|{names[replies[-1]]}" if names[replies[-1]] else ""
 
 

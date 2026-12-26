@@ -308,7 +308,7 @@ class ReplyService:
 
     def _watch(self, stop: threading.Event) -> None:
         watcher = TurnWatcher()
-        started, tries = "", 0
+        started, turn, tries = "", 0, 0
         while not stop.wait(WATCH_INTERVAL):
             try:
                 running, rid, *where = self.reader.turn_state()
@@ -320,8 +320,10 @@ class ReplyService:
                 if tries < AUTO_RETRIES:
                     watcher.retry(started)
             if watcher.feed(running, rid, *where):
-                tries = tries + 1 if rid == started else 0
-                started = rid
+                rid = watcher.done_id    # an old reply's id is replaced by FEED_END
+                tries = tries + 1 if (rid, watcher.turns) == (started, turn) else 0
+                started, turn = rid, watcher.turns
+                log.info("automatic translation: Claude has finished (%s)", rid)
                 if not self.translate_last_reply(auto=True):
                     watcher.retry(rid)   # busy with another translation: this reply is not done, try again
 
@@ -344,6 +346,9 @@ class TurnWatcher:
         self._moved = False
         self._top = 0                  # number of its newest reply already dealt with
         self._last_id = ""
+        self.turns = 0                 # turns seen being written
+        self._run_title = ""           # the conversation Claude was seen writing in
+        self._end_done = False         # the last turn was dealt with without knowing its reply's number
 
     def _follow(self, title: str, trail) -> int | None:
         """Number of the newest reply when it is new in the followed conversation, else None."""
@@ -363,22 +368,43 @@ class TurnWatcher:
             self._settle(title, trail, newest)
         return None                    # else: scrolled far up in the same one, or nothing to tell them apart
 
+    def _older_reply(self, trail) -> bool:
+        """The newest loaded reply stands before a message of the user seen earlier: after a long turn Claude may
+        keep an old reply loaded and only the end of the new one."""
+        if self._moved or not self._known & set(trail):
+            return False
+        asked = max((n for n, kind, _text in self._known if kind == "user"), default=0)
+        return asked > max((n for n, kind, _text in trail if kind == "reply"), default=0)
+
     def _settle(self, title: str, trail, newest: int) -> None:
         self._known, self._title, self._last_title, self._top = set(trail), title, title, newest
 
     def feed(self, running: bool, reply_id: str, title: str = "", trail=()) -> bool:
         self._moved = False
         fresh = self._follow(title, trail)
+        if reply_id and self._older_reply(trail):
+            reply_id = reply_reader.FEED_END
         same, self._last_id = reply_id == self._last_id, reply_id
         if self._moved:                # another conversation was opened
             self.done_id = reply_id
+            self._end_done = False
+        elif self._end_done and not running and reply_id not in ("", reply_reader.FEED_END):
+            # the beginning of the reply translated as FEED_END is loaded now: it is the same reply
+            self._end_done = False
+            self.done_id = reply_id
+            self._settle(title, trail, max((n for n, kind, _text in trail if kind == "reply"), default=0))
+            return False
         if not self.started:
             self.started = True
             self.done_id = reply_id
             self.seen_running = running
+            self._run_title = title if running else ""
             return False
         if running:
+            self.turns += not self.seen_running
             self.seen_running = True
+            self._run_title = title
+            self._end_done = False
             self.quiet = 0
             return False
         if not self.seen_running:
@@ -388,13 +414,20 @@ class TurnWatcher:
             if not same:
                 self.quiet = 0
         self.quiet += 1
-        if self.quiet < self.quiet_polls or not reply_id or reply_id == self.done_id:
+        if reply_id == reply_reader.FEED_END:      # tells no reply from another: only right after a turn seen here
+            if not self.seen_running or title != self._run_title:
+                self.quiet = 0
+                return False
+        elif reply_id == self.done_id:
             return False
+        if self.quiet < self.quiet_polls or not reply_id:
+            return False
+        self._end_done = reply_id == reply_reader.FEED_END
         self._previous_done = self.done_id
         self.done_id = reply_id
         self.seen_running = False
         self.quiet = 0
-        if trail:
+        if trail and not self._end_done:
             self._settle(title, trail, max((n for n, kind, _text in trail if kind == "reply"), default=0))
         return True
 
@@ -403,4 +436,5 @@ class TurnWatcher:
         if self.done_id == reply_id:
             self.done_id = getattr(self, "_previous_done", "")
             self.seen_running = True
+            self._end_done = False
             self.quiet = self.quiet_polls - 1
