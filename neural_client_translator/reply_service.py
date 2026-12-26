@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 WATCH_INTERVAL = 1.0       # seconds between looks at the Claude window in auto mode
 QUIET_POLLS = 2            # Claude must look idle this many times in a row before the turn counts as finished
+UNNUMBERED_POLLS = 8       # so many looks a finished reply may stay without its number before it is taken as it is
 AUTO_RETRIES = 3           # a reply that could not be read yet is tried again this many times
 MAX_CHARS = 20000          # longer replies are cut (free translators would refuse anyway)
 
@@ -328,6 +329,12 @@ class ReplyService:
                     watcher.retry(rid)   # busy with another translation: this reply is not done, try again
 
 
+def is_unnumbered(reply_id: str) -> bool:
+    """A Claude Code reply that Claude still calls «the message being sent now»: a moment after it is finished
+    it gets its number («Сообщение 42»), and only then is it complete."""
+    return reply_id.startswith("feed|") and reply_id != reply_reader.FEED_END and not reply_id.rstrip()[-1:].isdigit()
+
+
 class TurnWatcher:
     """Decides when a whole Claude turn has finished: Claude was seen writing, then looked idle
     QUIET_POLLS times in a row, and the last reply is not the one already translated.
@@ -382,13 +389,14 @@ class TurnWatcher:
     def feed(self, running: bool, reply_id: str, title: str = "", trail=()) -> bool:
         self._moved = False
         fresh = self._follow(title, trail)
-        if reply_id and self._older_reply(trail):
+        unnumbered = is_unnumbered(reply_id)
+        if reply_id and not unnumbered and self._older_reply(trail):
             reply_id = reply_reader.FEED_END
         same, self._last_id = reply_id == self._last_id, reply_id
         if self._moved:                # another conversation was opened
             self.done_id = reply_id
             self._end_done = False
-        elif self._end_done and not running and reply_id not in ("", reply_reader.FEED_END):
+        elif self._end_done and not running and not unnumbered and reply_id not in ("", reply_reader.FEED_END):
             # the beginning of the reply translated as FEED_END is loaded now: it is the same reply
             self._end_done = False
             self.done_id = reply_id
@@ -420,9 +428,9 @@ class TurnWatcher:
                 return False
         elif reply_id == self.done_id:
             return False
-        if self.quiet < self.quiet_polls or not reply_id:
+        if self.quiet < (UNNUMBERED_POLLS if unnumbered else self.quiet_polls) or not reply_id:
             return False
-        self._end_done = reply_id == reply_reader.FEED_END
+        self._end_done = unnumbered or reply_id == reply_reader.FEED_END
         self._previous_done = self.done_id
         self.done_id = reply_id
         self.seen_running = False
