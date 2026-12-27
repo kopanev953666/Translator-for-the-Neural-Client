@@ -206,7 +206,9 @@ class Element:
                         flat += [e for x in k._raw_children() for e in x._unwrapped()]
                     else:
                         flat += k._unwrapped()
-                kids = flat
+                kids = [e for k in flat for e in k._message_parts()] if messages else flat
+            elif self.subrole == "AXDocumentArticle":
+                kids = [e for k in kids for e in (k._row_parts() if k._is_message_row() else [k])]
             elif self._is_next_step_box():
                 kids = [k._as_text() for k in kids]
             self._kids = [e for k in kids for e in k._bare_words()]
@@ -220,6 +222,54 @@ class Element:
         if any(k.subrole == "AXDocumentArticle" or k._is_next_step_box() for k in kids):
             return [e for k in kids for e in k._unwrapped()]
         return [self]
+
+    def _is_message_row(self) -> bool:
+        return self.role == "AXGroup" and "group/message-row" in self.CurrentClassName.split()
+
+    def _message_parts(self) -> list["Element"]:
+        """A part of Claude's message in the feed: on macOS two groups deeper ("relative" > message row)."""
+        if self.role == "AXGroup" and not self.subrole and self.CurrentClassName.split() == ["relative"]:
+            rows = self._raw_children()
+            if len(rows) == 1 and rows[0]._is_message_row():
+                return rows[0]._row_parts()
+        return [self]
+
+    def _row_parts(self) -> list["Element"]:
+        """The paragraphs, lists and tool rows of a message row. A hidden empty group after each paragraph keeps
+        it apart from the next one (on Windows the texts lie side by side)."""
+        out = []
+        for k in self._raw_children():
+            text = k._paragraph()
+            out += [k] if text is None else [text, _made(self, {"AXRole": "AXGroup", "AXDOMClassList": ["sr-only"]})]
+        return out
+
+    def _paragraph(self) -> "Element | None":
+        """A group of nothing but running text as one text, inline code in `marks`; None for anything else."""
+        if not self._is_plain_wrapper():
+            return None
+        words = []
+
+        def read(el) -> bool:
+            for k in el._raw_children():
+                if k.role == "AXStaticText":
+                    words.append(k.CurrentName)
+                elif k.subrole == "AXCodeStyleGroup":
+                    code = "".join(t.CurrentName for t in k._raw_children())
+                    if not code or "\n" in code:
+                        return False
+                    words.append(f"`{code}`")
+                elif k.role == "AXButton" and "inline" in k.CurrentClassName.split():    # a clickable file name
+                    words.append(k.CurrentName)
+                elif k.subrole in _WORD_STYLES or k.role == "AXLink":
+                    if not read(k):
+                        return False
+                else:
+                    return False
+            return True
+
+        if not read(self) or not "".join(words).strip():
+            return None
+        return _made(self, {"AXRole": "AXStaticText", "AXValue": "".join(words)})
 
     def _bare_words(self) -> list["Element"]:
         """Bold, italic and struck-out words are a group of their own on macOS: only the words, as on Windows,
@@ -250,9 +300,7 @@ class Element:
                 todo[:0] = el._raw_children()
         if not "".join(words).strip():
             return self
-        text = Element(self.ref, self._parent)
-        text._a, text._kids = {"AXRole": "AXStaticText", "AXValue": "".join(words)}, []
-        return text
+        return _made(self, {"AXRole": "AXStaticText", "AXValue": "".join(words)})
 
     def _is_plain_wrapper(self) -> bool:
         return self.role == "AXGroup" and not self.subrole and not self.CurrentName and not self.CurrentClassName
@@ -285,6 +333,13 @@ class _Walker:
     @staticmethod
     def GetParentElement(el):
         return el.parent()
+
+
+def _made(el: Element, attrs: dict) -> Element:
+    """An element shown in place of `el`, with these attributes and without children."""
+    new = Element(el.ref, el._parent)
+    new._a, new._kids = attrs, []
+    return new
 
 
 class Automation:

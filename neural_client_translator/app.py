@@ -2208,6 +2208,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             log.exception("check-uia failed")
             return 1
+    if argv[:1] == ["--check-replies"]:      # diagnostics: reads replies in a given window, see reply_check
+        from .reply_check import run
+        return run(int(argv[1]), argv[2], float(argv[3]))
     if argv[:1] == ["--check-voice"]:      # diagnostics: can the natural voice be made (no sound is played)?
         _setup_logging()
         import os

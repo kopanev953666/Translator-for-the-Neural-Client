@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 WATCH_INTERVAL = 1.0       # seconds between looks at the Claude window in auto mode
 QUIET_POLLS = 2            # Claude must look idle this many times in a row before the turn counts as finished
+DRAWING_LOOKS = 3          # so many looks the end of a reply may still be growing on the screen
 UNNUMBERED_POLLS = 8       # so many looks a finished reply may stay without its number before it is taken as it is
 AUTO_RETRIES = 3           # a reply that could not be read yet is tried again this many times
 MAX_CHARS = 20000          # longer replies are cut (free translators would refuse anyway)
@@ -310,6 +311,7 @@ class ReplyService:
     def _watch(self, stop: threading.Event) -> None:
         watcher = TurnWatcher()
         started, turn, tries = "", 0, 0
+        seen = None
         while not stop.wait(WATCH_INTERVAL):
             try:
                 running, rid, *where = self.reader.turn_state()
@@ -320,7 +322,13 @@ class ReplyService:
                 self._auto_missed = False
                 if tries < AUTO_RETRIES:
                     watcher.retry(started)
-            if watcher.feed(running, rid, *where):
+            finished = watcher.feed(running, rid, *where)
+            now = (running, rid, watcher.seen_running, watcher._moved)
+            if now != seen:              # ids and states only, never any text: tells why a reply was not translated
+                seen = now
+                log.info("watch: writing=%s reply=%s turn seen=%s other chat=%s done=%s", running, rid or "-",
+                         watcher.seen_running, watcher._moved, watcher.done_id or "-")
+            if finished:
                 rid = watcher.done_id    # an old reply's id is replaced by FEED_END
                 tries = tries + 1 if (rid, watcher.turns) == (started, turn) else 0
                 started, turn = rid, watcher.turns
@@ -353,6 +361,10 @@ class TurnWatcher:
         self._moved = False
         self._top = 0                  # number of its newest reply already dealt with
         self._last_id = ""
+        self.done_tail: str | None = ""   # last words of the reply already dealt with; None: any words are new
+        self._end = ""                 # the pieces of text the reply dealt with ended with...
+        self._end_looks = 0            # ...and for how many looks (Claude may still be drawing them at first)
+        self._run_looks = 0            # looks in a row that saw Claude writing in _run_title
         self.turns = 0                 # turns seen being written
         self._run_title = ""           # the conversation Claude was seen writing in
         self._end_done = False         # the last turn was dealt with without knowing its reply's number
@@ -368,6 +380,10 @@ class TurnWatcher:
                 self._title = title
             self._last_title = title
             return newest if newest > self._top else None
+        if self.seen_running and title == self._run_title and self._run_looks > 1:
+            # the followed turn itself: none of its messages was loaded while Claude was writing (a long turn)
+            self._settle(title, trail, newest)
+            return None
         if not self._known or (title and title != self._title):       # the first look or another conversation
             if self._known:
                 self.seen_running = False
@@ -386,7 +402,29 @@ class TurnWatcher:
     def _settle(self, title: str, trail, newest: int) -> None:
         self._known, self._title, self._last_title, self._top = set(trail), title, title, newest
 
-    def feed(self, running: bool, reply_id: str, title: str = "", trail=()) -> bool:
+    def _done(self, reply_id: str, tail: str | None) -> None:
+        self.done_id, self.done_tail = reply_id, tail
+        self._end, self._end_looks = tail or "", 0
+
+    def _went_on(self, tail: str) -> bool:
+        """Claude has added something short to the reply dealt with, between two looks: after its last piece there
+        are new ones now. Scrolling also changes the pieces, but then the old last one is not before them."""
+        old, new = self._end.split("\n")[-1], tail.split("\n")
+        if old and old in new[:-1] and old != new[-1]:
+            if self._end_looks >= DRAWING_LOOKS:
+                return True
+            self._end, self._end_looks = tail, 0
+        self._end_looks += 1
+        return False
+
+    def _same_reply(self, reply_id: str, tail: str) -> bool:
+        """The reply already dealt with. A long turn is one message with one number from start to finish, also when
+        Claude stops and goes on after a background task: after Claude was seen writing, new last words are news."""
+        if reply_id != self.done_id:
+            return False
+        return not self.seen_running or (self.done_tail is not None and tail == self.done_tail)
+
+    def feed(self, running: bool, reply_id: str, title: str = "", trail=(), tail: str = "") -> bool:
         self._moved = False
         fresh = self._follow(title, trail)
         unnumbered = is_unnumbered(reply_id)
@@ -394,27 +432,36 @@ class TurnWatcher:
             reply_id = reply_reader.FEED_END
         same, self._last_id = reply_id == self._last_id, reply_id
         if self._moved:                # another conversation was opened
-            self.done_id = reply_id
+            self._done(reply_id, tail)
             self._end_done = False
         elif self._end_done and not running and not unnumbered and reply_id not in ("", reply_reader.FEED_END):
             # the beginning of the reply translated as FEED_END is loaded now: it is the same reply
             self._end_done = False
-            self.done_id = reply_id
+            self._done(reply_id, tail)
             self._settle(title, trail, max((n for n, kind, _text in trail if kind == "reply"), default=0))
             return False
         if not self.started:
             self.started = True
-            self.done_id = reply_id
+            self._done(reply_id, tail)
             self.seen_running = running
             self._run_title = title if running else ""
+            self._run_looks = int(running)
             return False
         if running:
             self.turns += not self.seen_running
             self.seen_running = True
+            self._run_looks = self._run_looks + 1 if title == self._run_title else 1
             self._run_title = title
             self._end_done = False
             self.quiet = 0
             return False
+        if not self.seen_running:
+            if reply_id == self.done_id and reply_id != reply_reader.FEED_END and self._went_on(tail):
+                self.seen_running = True
+                self._run_title = title
+                self.quiet = 0
+            elif reply_id == self.done_id:
+                self.done_tail = tail        # Claude may still be drawing its last words
         if not self.seen_running:
             if fresh is None:
                 self.quiet = 0
@@ -426,13 +473,14 @@ class TurnWatcher:
             if not self.seen_running or title != self._run_title:
                 self.quiet = 0
                 return False
-        elif reply_id == self.done_id:
+        elif self._same_reply(reply_id, tail):
             return False
         if self.quiet < (UNNUMBERED_POLLS if unnumbered else self.quiet_polls) or not reply_id:
             return False
         self._end_done = unnumbered or reply_id == reply_reader.FEED_END
         self._previous_done = self.done_id
-        self.done_id = reply_id
+        self._done(reply_id, tail)
+        self._end_looks = self.quiet          # its end has already been seen drawn
         self.seen_running = False
         self.quiet = 0
         if trail and not self._end_done:
@@ -442,7 +490,7 @@ class TurnWatcher:
     def retry(self, reply_id: str) -> None:
         """The finished reply could not be started: the next quiet look offers it again."""
         if self.done_id == reply_id:
-            self.done_id = getattr(self, "_previous_done", "")
+            self._done(getattr(self, "_previous_done", ""), None)
             self.seen_running = True
             self._end_done = False
             self.quiet = self.quiet_polls - 1

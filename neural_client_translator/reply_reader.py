@@ -1084,12 +1084,37 @@ def feed_trail(s, items) -> tuple[tuple[int, str, str], ...]:
     return tuple(out)
 
 
-def turn_state() -> tuple[bool, str, str, tuple]:
+TAIL = 4                  # pieces of text at the end of the conversation, see feed_tail
+
+
+def feed_tail(s, items) -> str:
+    """The last pieces of Claude's text in the feed after the user's last message, a line each: they tell the end of
+    a long turn from its middle, both have the same message number."""
+    found: list[str] = []
+    for el, kind in reversed(items):
+        try:
+            if kind == "user":
+                break
+            pieces = s.children(el) if (el.CurrentAriaRole or "") == "article" else [el]
+            for k in reversed(pieces):
+                role = k.CurrentAriaRole or ""
+                if role == "description" or role in _CONTENT_ROLES and not k.CurrentClassName:
+                    text = _text_of(s, k)
+                    if text:
+                        found.append(" ".join(text.split())[-200:])
+        except Exception:
+            continue
+        if len(found) >= TAIL:
+            break
+    return "\n".join(reversed(found[:TAIL]))
+
+
+def turn_state() -> tuple[bool, str, str, tuple, str]:
     """(Claude is writing a reply right now, id of the last finished reply, title of Claude's window,
-    feed_trail — empty outside Claude Code sessions). Never raises."""
+    feed_trail, feed_tail — both empty outside Claude Code sessions). Never raises."""
     hwnd = _claude_hwnd()
     if not hwnd:
-        return False, "", "", ()
+        return False, "", "", (), ""
     try:
         with _Session() as s:
             root = s.uia.ElementFromHandle(hwnd)
@@ -1100,21 +1125,21 @@ def turn_state() -> tuple[bool, str, str, tuple]:
                 items = s.feed_items(feed)
                 kinds = [k for _e, k in items]
                 names = [_name(e) if k == "reply" else "" for e, k in items]
-                title, trail = _name(root), feed_trail(s, items)
+                title, trail, tail = _name(root), feed_trail(s, items), feed_tail(s, items)
                 if running:
                     _st, i = pick_feed_actions(kinds, running)
-                    return running, feed_reply_id(names, kinds, i) if i is not None else "", title, trail
-                return running, newest_feed_reply(names, kinds), title, trail
+                    return running, feed_reply_id(names, kinds, i) if i is not None else "", title, trail, tail
+                return running, newest_feed_reply(names, kinds), title, trail, tail
             arts = s.articles(root)
             status, idx = pick_reply([a[1] for a in arts])
             if idx is not None and status in (OK, PREVIOUS):
                 rid = f"{arts[idx][0].CurrentName}|{len(arts)}"
             elif status == STREAMING:
                 running = True
-            return running, rid, "", ()
+            return running, rid, "", (), ""
     except Exception:
         log.exception("reading Claude turn state failed")
-        return False, "", "", ()
+        return False, "", "", (), ""
 
 
 def read_last_reply(count: int = 1) -> ReplyRead:
