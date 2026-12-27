@@ -42,6 +42,7 @@ UIA_CHECKBOX = 50002
 UIA_RADIO = 50013
 UIA_STATUS = 50017
 UIA_LISTITEM = 50007
+UIA_HYPERLINK = 50005
 UIA_CONTROL_TYPE_PROPERTY = 30003
 UIA_INVOKE_PATTERN = 10000
 TREE_SCOPE_DESCENDANTS = 4
@@ -530,7 +531,7 @@ def _text_of(s, el) -> str:
     return " ".join(t for t in (_text_of(s, k) for k in s.children(el)) if t)
 
 
-def _box_blocks(s, box) -> list[tuple[str, object]]:
+def _box_blocks(s, box, kids=None) -> list[tuple[str, object]]:
     blocks: list[tuple[str, object]] = []
     runs: list[str] = []
 
@@ -539,7 +540,7 @@ def _box_blocks(s, box) -> list[tuple[str, object]]:
             blocks.append(("runs", list(runs)))
             runs.clear()
 
-    for k in s.children(box):
+    for k in s.children(box) if kids is None else kids:
         role = (k.CurrentAriaRole or "")
         if role == "description":
             runs.append(k.CurrentName or "")
@@ -631,10 +632,13 @@ def _turn_text(s, root) -> str:
         start = 0
         for i, el in enumerate(items):
             try:
-                if (el.CurrentAriaRole or "") == "article" and not s.is_reply_article(s.children(el)):
+                # Claude's message being written has no heading and may hold its text directly: not the user's
+                if (el.CurrentAriaRole or "") == "article" and s.is_user_article(s.children(el)):
                     start = i + 1
             except Exception:
                 continue
+        if not start:             # the user's message is not loaded: the feed opens with its screen-reader hint
+            start = _after_hint(items)
         return _span_text(s, items[start:])
     else:                         # chat: the reply that is still being written
         arts = s.articles(root)
@@ -646,17 +650,63 @@ def _turn_text(s, root) -> str:
     return blocks_to_markdown(blocks)
 
 
-def _span_text(s, elements) -> str:
-    """Markdown of the text Claude wrote in these feed items (screen order)."""
-    blocks: list[tuple[str, object]] = []
-    for el in elements:
+def _after_hint(items) -> int:
+    """Index of the first message item: before it the feed has a keyboard hint, «Loading…» and a hidden button."""
+    after = 0
+    for i, el in enumerate(items[:4]):
         try:
-            if (el.CurrentAriaRole or "") == "description":    # a short note Claude wrote between steps
-                blocks.append(("p", el.CurrentName or ""))
-            else:
-                blocks += _prose_in(s, el)
+            if _is_hidden(el):
+                after = i + 1
         except Exception:
-            continue
+            break
+    return after
+
+
+def _inline_text(s, el) -> str | None:
+    """A piece of running text: plain or bold words, a link, inline code. None for anything else."""
+    role = el.CurrentAriaRole or ""
+    if role == "description":
+        return el.CurrentName or ""
+    if role == "link" or el.CurrentControlType == UIA_HYPERLINK:
+        return _text_of(s, el)
+    if role == "code":
+        code = _text_of(s, el)
+        return None if "\n" in code else (f"`{code}`" if code else "")
+    if el.CurrentControlType == UIA_BUTTON and "inline" in _classes(el):      # a file name that can be clicked
+        return el.CurrentName or ""
+    return None
+
+
+def _span_text(s, elements) -> str:
+    """Markdown of the text Claude wrote in these feed items (screen order). The text lies directly in the feed
+    or directly in Claude's message (article); bold words and links are separate pieces of the same sentence."""
+    blocks: list[tuple[str, object]] = []
+
+    def add(els) -> None:
+        runs: list[str] = []
+        for el in els:
+            try:
+                piece = None if _is_hidden(el) else _inline_text(s, el)
+                if piece is not None:
+                    runs.append(piece)
+                    continue
+                if runs:
+                    blocks.append(("runs", list(runs)))
+                    runs.clear()
+                if _is_hidden(el) or el.CurrentControlType == UIA_TOOLBAR:
+                    continue
+                if (el.CurrentAriaRole or "") == "article":
+                    add(s.children(el))
+                elif (el.CurrentAriaRole or "") in _CONTENT_ROLES and not el.CurrentClassName:
+                    blocks.extend(_box_blocks(s, None, [el]))
+                else:
+                    blocks.extend(_prose_in(s, el))
+            except Exception:
+                continue
+        if runs:
+            blocks.append(("runs", list(runs)))
+
+    add(elements)
     return blocks_to_markdown(blocks)
 
 

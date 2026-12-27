@@ -43,6 +43,7 @@ _ROLES = {   # AXRole -> (UIA control type, ARIA role)
     "AXWebArea": (DOCUMENT, ""),
     "AXScrollArea": (PANE, ""),
 }
+_WORD_STYLES = ("AXStrongStyleGroup", "AXEmphasisStyleGroup", "AXDeleteStyleGroup", "AXInsertStyleGroup")
 _SUBROLES = {
     "AXDocumentArticle": (GROUP, "article"),
     "AXApplicationStatus": (STATUS, "status"),
@@ -208,7 +209,7 @@ class Element:
                 kids = flat
             elif self._is_next_step_box():
                 kids = [k._as_text() for k in kids]
-            self._kids = kids
+            self._kids = [e for k in kids for e in k._bare_words()]
         return self._kids
 
     def _unwrapped(self) -> list["Element"]:
@@ -219,6 +220,13 @@ class Element:
         if any(k.subrole == "AXDocumentArticle" or k._is_next_step_box() for k in kids):
             return [e for k in kids for e in k._unwrapped()]
         return [self]
+
+    def _bare_words(self) -> list["Element"]:
+        """Bold, italic and struck-out words are a group of their own on macOS: only the words, as on Windows,
+        so that they stay in their sentence."""
+        if self.subrole not in _WORD_STYLES:
+            return [self]
+        return [e for k in self._raw_children() for e in k._bare_words()]
 
     def _is_next_step_box(self) -> bool:
         """The box under Claude's last reply: a "contents" group with a group of answer buttons in it."""
