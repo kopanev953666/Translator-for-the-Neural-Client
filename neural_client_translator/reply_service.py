@@ -14,8 +14,10 @@ from .translate import engine_name
 from .i18n import _T
 
 import logging
+import re
 import threading
 import time
+from collections import Counter
 from typing import Callable
 
 from . import reply_reader
@@ -343,12 +345,59 @@ def is_unnumbered(reply_id: str) -> bool:
     return reply_id.startswith("feed|") and reply_id != reply_reader.FEED_END and not reply_id.rstrip()[-1:].isdigit()
 
 
+OWN_WORDS = 30            # a message's first words this long tell it from the others («yes», «Done.» do not)
+OWN_SHORT = 3             # ...or this many shorter messages, each of them said only once
+
+
+def renumbered(known, trail, shift: int) -> int | None:
+    """By how much Claude's message numbers differ now from the ones in `known`, None: these are other messages,
+    or the chat repeats itself so much that nobody can tell.
+    Claude counts only the messages it has loaded: scrolling far up loads older ones, and all the numbers grow.
+    Meanwhile it keeps the last messages loaded right next to much older ones.
+    `shift` is the difference found last time: it stays while the messages agree with it."""
+    by_number: dict[int, set] = {}
+    for n, kind, text in known:
+        by_number.setdefault(n, set()).add((kind, text))
+    if not by_number:
+        return None
+    newest = max(by_number)
+    numbers = {n for n, _kind, _text in trail}
+    texts = Counter(what for there in by_number.values() for what in there)
+
+    def fits(d: int) -> bool:
+        same = other = 0
+        for n, kind, text in trail:
+            there = by_number.get(n - d)
+            if there and (kind, text) in there:
+                same += 1
+            elif there and not any(k == kind == "reply" and (t.startswith(text) or text.startswith(t)) for k, t in there):
+                if n - d == newest:
+                    return False
+                other += 1                      # (the first words of a reply being written may still grow)
+        # messages newer than all the known ones come right after them, never after a gap
+        return same > other and (max(numbers) <= newest + d or newest + d in numbers)
+
+    def certain(d: int) -> bool:
+        own = {(kind, text) for n, kind, text in trail
+               if texts[(kind, text)] == 1 and (kind, text) in by_number.get(n - d, ())}
+        return len(own) >= OWN_SHORT or any(len(text) >= OWN_WORDS for _kind, text in own)
+
+    if fits(shift) and (max(numbers) - shift - newest <= 2 or certain(shift)):    # a question and its answer are new
+        return shift
+    # The newest known message must be there. Said several times — its last place: the ones before it are old
+    for d in sorted({n - newest for n, *what in trail if tuple(what) in by_number[newest]} - {shift}, reverse=True):
+        if fits(d):
+            return d if certain(d) else None
+    return None
+
+
 class TurnWatcher:
     """Decides when a whole Claude turn has finished: Claude was seen writing, then looked idle
     QUIET_POLLS times in a row, and the last reply is not the one already translated.
     A short reply may be written between two looks: then a newer message number in the same conversation is
     enough. Opening another conversation or scrolling up also changes the last reply, so the conversation is
-    recognized by its last messages. Replies that existed before the watcher started are never translated."""
+    recognized by its last messages; when Claude numbers them anew, by their words and order.
+    Replies that existed before the watcher started are never translated."""
 
     def __init__(self, quiet_polls: int = QUIET_POLLS):
         self.quiet_polls = quiet_polls
@@ -357,6 +406,9 @@ class TurnWatcher:
         self.quiet = 0
         self.done_id = ""
         self._known: set = set()       # messages seen in the followed conversation
+        self._shift = 0                # Claude's numbers now minus the numbers in _known, done_id and _top
+        self._same_chat = False        # this look shows messages of the followed conversation
+        self._look_shift = 0           # the difference already taken away from this look's numbers
         self._title = self._last_title = ""
         self._moved = False
         self._top = 0                  # number of its newest reply already dealt with
@@ -374,7 +426,7 @@ class TurnWatcher:
         if not trail:
             return None
         newest = max((n for n, kind, _text in trail if kind == "reply"), default=0)
-        if self._known & set(trail):
+        if self._same_chat:
             self._known |= set(trail)
             if title == self._last_title:       # renamed; for one look the title may belong to the next one
                 self._title = title
@@ -394,13 +446,29 @@ class TurnWatcher:
     def _older_reply(self, trail) -> bool:
         """The newest loaded reply stands before a message of the user seen earlier: after a long turn Claude may
         keep an old reply loaded and only the end of the new one."""
-        if self._moved or not self._known & set(trail):
+        if self._moved or not self._same_chat:
             return False
         asked = max((n for n, kind, _text in self._known if kind == "user"), default=0)
         return asked > max((n for n, kind, _text in trail if kind == "reply"), default=0)
 
     def _settle(self, title: str, trail, newest: int) -> None:
         self._known, self._title, self._last_title, self._top = set(trail), title, title, newest
+        self._shift = self._look_shift
+
+    def _numbers(self, reply_id: str, trail) -> tuple[str, tuple]:
+        """The look with the numbers the followed conversation had at first, whatever Claude has loaded since."""
+        found = renumbered(self._known, trail, self._shift) if trail else None
+        self._same_chat, self._look_shift = found is not None, found or 0
+        if not trail:
+            self._look_shift = self._shift
+        elif found is not None:
+            self._shift = found
+        if not self._look_shift:
+            return reply_id, trail
+        m = re.fullmatch(r"(feed\|\D+)(\d+)", reply_id)
+        if m:
+            reply_id = f"{m[1]}{int(m[2]) - self._look_shift}"
+        return reply_id, tuple((n - self._look_shift, kind, text) for n, kind, text in trail)
 
     def _done(self, reply_id: str, tail: str | None) -> None:
         self.done_id, self.done_tail = reply_id, tail
@@ -426,6 +494,7 @@ class TurnWatcher:
 
     def feed(self, running: bool, reply_id: str, title: str = "", trail=(), tail: str = "") -> bool:
         self._moved = False
+        reply_id, trail = self._numbers(reply_id, trail)
         fresh = self._follow(title, trail)
         unnumbered = is_unnumbered(reply_id)
         if reply_id and not unnumbered and self._older_reply(trail):
@@ -456,6 +525,9 @@ class TurnWatcher:
             self.quiet = 0
             return False
         if not self.seen_running:
+            if trail and not self._same_chat and not self._moved:
+                self.quiet = 0               # scrolled far up: an old message may have the number of a new one
+                return False
             if reply_id == self.done_id and reply_id != reply_reader.FEED_END and self._went_on(tail):
                 self.seen_running = True
                 self._run_title = title
@@ -463,7 +535,7 @@ class TurnWatcher:
             elif reply_id == self.done_id:
                 self.done_tail = tail        # Claude may still be drawing its last words
         if not self.seen_running:
-            if fresh is None:
+            if fresh is None or tail and tail == self.done_tail:     # the same last words: only the number is new
                 self.quiet = 0
                 return False
             if not same:

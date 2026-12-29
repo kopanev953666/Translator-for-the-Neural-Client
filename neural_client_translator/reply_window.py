@@ -236,10 +236,13 @@ class ReplyWindow:
         return name
 
     def _inner_width(self) -> int:
+        """Width for tables, cards and rules. The scroll bar is counted even while it is hidden: it appears only
+        after they are drawn, and would cover their right side."""
         k = self.k
-        w = self.text.winfo_width()
+        w = self._body.winfo_width()
         if w < 100:
             w = round(WIDTH * k) - round(20 * k)
+        w -= self._sb.winfo_reqwidth()
         return w - 2 * round(12 * k) - round(6 * k)
 
     def _table(self, rows: list[list[str]]):
@@ -247,12 +250,14 @@ class ReplyWindow:
         k = self.k
         frame = tk.Frame(self.text, bg=RULE, bd=0)
         cols = max(len(r) for r in rows)
-        wrap = max(60, (self._inner_width() - cols * 2) // cols)
+        padx = round(6 * k)
+        # a column is the text, its paddings and the 1-pixel line: together they must not pass the window's edge
+        wrap = max(round(16 * k), self._inner_width() // cols - 2 * padx - 1)
         for r, row in enumerate(rows):
             for c, cell in enumerate(row):
                 tk.Label(frame, text=cell, bg=HEAD_BG if r == 0 else BG, fg=FG, anchor="nw", justify="left",
                          font=fonts.ui(10, "bold" if r == 0 else "normal"), wraplength=wrap,
-                         padx=round(6 * k), pady=round(3 * k)).grid(row=r, column=c, sticky="nsew", padx=(0, 1),
+                         bd=0, padx=padx, pady=round(3 * k)).grid(row=r, column=c, sticky="nsew", padx=(0, 1),
                                                                    pady=(0, 1))
         for c in range(cols):
             frame.grid_columnconfigure(c, weight=1, uniform="col")
