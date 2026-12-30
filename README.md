@@ -4,6 +4,8 @@
 
 *In English: [see below](#in-english).*
 
+Страница автора на Boosty: [https://boosty.to/kopanev_a](https://boosty.to/kopanev_a)
+
 Голосовой ввод с переводом для Claude Desktop. Нажимаете клавишу, говорите на вашем родном языке — и в поле ввода Claude Desktop появляется английский текст. Отправляете его сами (Enter программа не нажимает).
 
 Можно и не говорить, а набрать текст в маленьком окне — результат тот же.
@@ -251,6 +253,8 @@ Whisper только распознаёт речь. Чтобы и перевод
 Это краткий пересказ; юридически действует только текст в файле [LICENSE](LICENSE).
 
 ## In English
+
+Author's page on Boosty: [https://boosty.to/kopanev_a](https://boosty.to/kopanev_a)
 
 Translator for the Neural Client is a program for Windows 10/11, free for personal, non-commercial use. It lets you work with Claude Desktop in your own language while Claude itself works in English.
 
