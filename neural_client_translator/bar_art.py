@@ -80,6 +80,89 @@ def bar_background(w: int, h: int, radius: float, k: float, grip_x: float,
     return out
 
 
+def _perimeter(w: int, h: int, r: float, x: float, y: float) -> float:
+    """How far along the bar's edge (0..1, clockwise from the top left corner) the point lies."""
+    import math
+    sx, sy, arc = w - 2 * r, h - 2 * r, math.pi * r / 2
+    total = 2 * (sx + sy) + 4 * arc
+    left, right, top, bottom = x < r, x > w - r, y < r, y > h - r
+    if (left or right) and (top or bottom):
+        cx, cy = (r if left else w - r), (r if top else h - r)
+        a = math.atan2(y - cy, x - cx) % (2 * math.pi)            # 0 — right, clockwise (y goes down)
+        quarter = int(a // (math.pi / 2)) % 4
+        before = {3: sx, 0: sx + arc + sy, 1: 2 * sx + 2 * arc + sy, 2: 2 * sx + 3 * arc + 2 * sy}[quarter]
+        s = before + (a - quarter * math.pi / 2) * r
+    elif min(y, h - y) <= min(x, w - x):
+        s = x - r if y < h / 2 else sx + 2 * arc + sy + (w - r - x)
+    else:
+        s = sx + arc + (y - r) if x > w / 2 else 2 * sx + 3 * arc + sy + (h - r - y)
+    return (s / total) % 1.0
+
+
+def _wave_palette(rgb) -> list[tuple[int, int, int]]:
+    """256 colours of one turn around the bar: two light glints, darker and slightly shifted hues between them."""
+    import colorsys
+    import math
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+
+    def shifted(dh, f):
+        return tuple(round(c * 255) for c in colorsys.hsv_to_rgb((h + dh) % 1.0, s, v * f))
+    low, high = shifted(0.06, 0.62), _mix(shifted(-0.05, 1.0), WHITE, 0.7)
+    out = []
+    for i in range(256):
+        t = math.cos(4 * math.pi * i / 256)                       # two waves per turn
+        out.append(_mix(rgb, high, t ** 3) if t > 0 else _mix(rgb, low, -t))
+    return out
+
+
+SHIMMER_SECONDS = 5.0     # one turn of the light around the bar
+
+
+class Shimmer:
+    """The coloured border with light running around it. The slow part (which pixel is where along the edge)
+    is done once for a size; a frame only changes the palette."""
+
+    def __init__(self, w: int, h: int, radius: float, k: float, grip_x: float, border: tuple[str, str]):
+        bw = int(BORDER_WIDTHS[border[1]] * k)
+        plain = bar_background(w, h, radius, k, grip_x)
+        W, H, R, B = w * SS, h * SS, radius * SS, bw * SS
+        ring = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(ring)
+        d.rounded_rectangle((0, 0, W - 1, H - 1), R, fill=255)
+        d.rounded_rectangle((B, B, W - 1 - B, H - 1 - B), max(0, R - B), fill=0)
+        ring = ring.reduce(SS)
+        # under the ring: the bar colour inside, the dark EDGE outside, so both sides of the ring stay smooth
+        base = bar_background(w, h, radius, k, grip_x, border)
+        under = Image.new("RGB", (w, h), EDGE)
+        half = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(half).rounded_rectangle((bw / 2, bw / 2, w - 1 - bw / 2, h - 1 - bw / 2),
+                                               max(0, radius - bw / 2), fill=255)
+        under.paste(BAR_BG, (0, 0), half)
+        inside = Image.new("L", (w, h), 0)
+        m = bw + 2
+        ImageDraw.Draw(inside).rounded_rectangle((m, m, w - 1 - m, h - 1 - m), max(0, radius - m), fill=255)
+        under.paste(plain, (0, 0), inside)                        # the drag dots
+        phase, cover = Image.new("P", (w, h), 0), ring.load()
+        px, pb, pu = phase.load(), base.load(), under.load()
+        for y in range(h):
+            edge_row = y <= radius or y >= h - radius - 1
+            xs = range(w) if edge_row else (*range(bw + 2), *range(w - bw - 2, w))
+            for x in xs:
+                if pb[x, y] == KEY:                               # outside the bar: stays transparent
+                    cover[x, y], pu[x, y] = 0, KEY
+                elif cover[x, y]:
+                    px[x, y] = int(_perimeter(w, h, radius, x + 0.5, y + 0.5) * 256) % 256
+        self._phase, self._ring, self._under = phase, ring, under
+        self._colors = _wave_palette(BORDER_COLORS[border[0]])
+
+    def frame(self, t: float) -> Image.Image:
+        """The bar at moment t (in turns: 0..1 is once around, clockwise)."""
+        n = round(t * 256) % 256
+        turned = self._colors[256 - n:] + self._colors[:256 - n]
+        self._phase.putpalette([c for rgb in turned for c in rgb])
+        return Image.composite(self._phase.convert("RGB"), self._under, self._ring)
+
+
 def _canvas(size: int):
     big = Image.new("RGB", (size * SS, size * SS), BAR_BG)
     return big, ImageDraw.Draw(big)

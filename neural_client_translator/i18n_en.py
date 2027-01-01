@@ -350,4 +350,5 @@ T: dict[str, str] = {
     "Тонкая": "Thin",
     "Средняя": "Medium",
     "Толстая": "Thick",
+    "Переливается по кругу": "Shimmers around",
 }

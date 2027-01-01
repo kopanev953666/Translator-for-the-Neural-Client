@@ -1237,6 +1237,10 @@ class SettingsWindow:
             cb.bind("<MouseWheel>", lambda e: "break")
             cb.pack(side="left", padx=(10, 0))
             self.border_boxes.append(cb)
+        self.shimmer_var = tk.BooleanVar(value=s.bar_border_shimmer)
+        cb = ttk.Checkbutton(bf, text=_T("Переливается по кругу"), variable=self.shimmer_var)
+        cb.pack(side="left", padx=(10, 0))
+        self.border_boxes.append(cb)
         self._border_changed()
         self._row += 1
         self.update_var = tk.BooleanVar(value=s.update_check)
@@ -1299,9 +1303,9 @@ class SettingsWindow:
         w.focus_force()
 
     def _border_changed(self) -> None:
-        """Colour and width matter only while the border is on."""
+        """Colour, width and movement matter only while the border is on."""
         for box in self.border_boxes:
-            box.state(["!disabled", "readonly"] if self.border_var.get() else ["disabled"])
+            box.state(["!disabled"] if self.border_var.get() else ["disabled"])
 
     def _lang_label(self, code: str) -> str:
         return f"{LANGUAGES.get(code, code)} ({code})"
@@ -1502,6 +1506,7 @@ class SettingsWindow:
             float_button=bool(self.float_var.get()),
             bar_border=bool(self.border_var.get()),
             bar_border_color=self._key_of(BORDER_COLORS, self.border_color_var.get(), "blue"),
+            bar_border_shimmer=bool(self.shimmer_var.get()),
             bar_border_width=self._key_of(BORDER_WIDTHS, self.border_width_var.get(), "medium"),
             update_check=bool(self.update_var.get()),
             reply_auto=bool(self.reply_auto_var.get()),
@@ -1719,7 +1724,8 @@ class App:
             position=pos, work_area=lambda: _work_area(self.root), scale=k,
             on_reply=self._bar_reply, reply_label=reply_label(s.source_lang), reply_tip=reply_tip(s.source_lang),
             reply_counts=REPLY_COUNTS, get_reply_count=lambda: self.controller.settings.reply_count,
-            on_reply_count=self.set_reply_count, border=bar_border_of(s))
+            on_reply_count=self.set_reply_count, border=bar_border_of(s),
+            shimmer=s.bar_border_shimmer)
 
     def _bar_mic(self) -> None:
         """Microphone in the bar: start dictation into the field; while recording — stop (text into the field)."""
@@ -1784,7 +1790,7 @@ class App:
     def sync_button(self) -> None:
         lang = self.controller.settings.source_lang
         self.button.set_reply_label(reply_label(lang), reply_tip(lang))
-        self.button.set_border(bar_border_of(self.controller.settings))
+        self.button.set_border(bar_border_of(self.controller.settings), self.controller.settings.bar_border_shimmer)
         if self.controller.settings.float_button:
             if not self.button.visible:
                 self.button.show()

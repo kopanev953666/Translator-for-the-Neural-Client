@@ -65,6 +65,7 @@ class Settings:
     bar_border: bool = False          # coloured border of the input bar
     bar_border_color: str = "blue"    # see bar_art.BORDER_COLORS
     bar_border_width: str = "medium"  # see bar_art.BORDER_WIDTHS
+    bar_border_shimmer: bool = False  # light runs around the coloured border
     # back-translation of Claude replies (no Claude tokens)
     hotkey_reply: str = "ctrl+alt+r"  # translate the text the user copied
     hotkey_last_reply: str = ""       # translate Claude's reply (= the bar's RU button); "" = no key

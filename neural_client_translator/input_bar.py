@@ -121,7 +121,7 @@ class InputBar:
                  reply_counts: dict[int, str] | None = None,
                  get_reply_count: Callable[[], int] | None = None,
                  on_reply_count: Callable[[int], None] | None = None,
-                 border: tuple[str, str] | None = None):
+                 border: tuple[str, str] | None = None, shimmer: bool = False):
         import tkinter as tk
         import tkinter.font as tkfont
         self.root = root
@@ -131,6 +131,8 @@ class InputBar:
         self.reply_counts = reply_counts or {}
         self.get_reply_count, self.on_reply_count = get_reply_count, on_reply_count
         self.border = border                   # (colour, width) of the coloured border; None — the grey line
+        self.shimmer = shimmer                 # light runs around the coloured border
+        self._shim = self._shim_key = self._shim_photo = self._shim_job = None
         self._buttons: dict[str, tuple] = {}   # name -> (cx, cy, r[, half_width]), set by _draw
         self._btn_down: str | None = None
         self._hover_btn: str | None = None
@@ -389,6 +391,7 @@ class InputBar:
         self.visible = True
         if self.state in ("recording", "busy") and self._anim_job is None:
             self._tick()                     # one animation timer again after showing
+        self._shimmer_start()
         self._keep_on_top()
         self._install_foreground_hook()
         self._watch_foreground()
@@ -396,7 +399,7 @@ class InputBar:
     def hide(self) -> None:
         self.visible = False
         self._set_hover(None)
-        for name in ("_top_job", "_fg_job", "_anim_job"):      # a hidden bar draws nothing
+        for name in ("_top_job", "_fg_job", "_anim_job", "_shim_job"):      # a hidden bar draws nothing
             job = getattr(self, name)
             if job is not None:
                 self.root.after_cancel(job)
@@ -404,13 +407,13 @@ class InputBar:
         self.win.withdraw()
 
     def destroy(self) -> None:
-        for job in (self._anim_job, self._top_job, self._fg_job):
+        for job in (self._anim_job, self._top_job, self._fg_job, self._shim_job):
             if job is not None:
                 try:
                     self.root.after_cancel(job)
                 except Exception:
                     pass
-        self._anim_job = self._top_job = self._fg_job = None
+        self._anim_job = self._top_job = self._fg_job = self._shim_job = None
         self._remove_foreground_hook()
         self._tip.destroy()
         try:
@@ -502,11 +505,43 @@ class InputBar:
         self._photos = {k: v for k, v in self._photos.items() if k[0] != "reply"}
         self._draw()
 
-    def set_border(self, border: tuple[str, str] | None) -> None:
-        """Coloured border (settings): (colour, width) or None for the usual thin grey line."""
-        if border != self.border:
-            self.border = border
+    def set_border(self, border: tuple[str, str] | None, shimmer: bool = False) -> None:
+        """Coloured border (settings): (colour, width) or None for the usual thin grey line; shimmer — light
+        runs around it."""
+        if (border, shimmer) != (self.border, self.shimmer):
+            self.border, self.shimmer = border, shimmer
             self._draw()
+            self._shimmer_start()
+
+    def _shimmer_on(self) -> bool:
+        return self.shimmer and self.border is not None
+
+    def _shimmer_start(self) -> None:
+        if self.visible and self._shimmer_on() and self._shim_job is None:
+            self._shimmer_tick()
+
+    def _shimmer_tick(self) -> None:
+        if not self.visible or not self._shimmer_on():
+            self._shim_job = None
+            return
+        self._shim_photo.paste(self._shimmer_frame())     # only the picture changes, no canvas items
+        self._shim_job = self.root.after(FRAME_MS, self._shimmer_tick)
+
+    def _shimmer_frame(self):
+        import time
+        from . import bar_art as art
+        return self._shim.frame(time.monotonic() / art.SHIMMER_SECONDS % 1.0)    # by the clock: even speed
+
+    def _shimmer_photo(self):
+        """One Tk picture for the moving border; made again only when the bar's size or the border changes."""
+        from PIL import ImageTk
+        from . import bar_art as art
+        key, k = (self.w, self.h, self.border), self.k
+        if key != self._shim_key:
+            self._shim = art.Shimmer(self.w, self.h, CORNER * k, k, PAD * k + 6 * k, self.border)
+            self._shim_photo = ImageTk.PhotoImage(self._shimmer_frame(), master=self.root)
+            self._shim_key = key
+        return self._shim_photo
 
     def _photo(self, key, make):
         ph = self._photos.get(key)
@@ -520,8 +555,9 @@ class InputBar:
         c, k = self.canvas, self.k
         c.delete("shape")
         W, H = self.w, self.h
-        bg = self._photo(("bg", W, H, self.border),
-                         lambda: art.bar_background(W, H, CORNER * k, k, PAD * k + 6 * k, self.border))
+        bg = self._shimmer_photo() if self._shimmer_on() else self._photo(
+            ("bg", W, H, self.border),
+            lambda: art.bar_background(W, H, CORNER * k, k, PAD * k + 6 * k, self.border))
         c.create_image(0, 0, anchor="nw", image=bg, tags=("shape",))
         my = H - HEIGHT * k / 2
         hov = self._hover_btn
