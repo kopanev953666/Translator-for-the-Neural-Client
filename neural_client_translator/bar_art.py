@@ -28,6 +28,11 @@ ICON = (225, 225, 225)
 REPLY_FG = (158, 203, 255)
 WHITE = (255, 255, 255)
 
+# the optional coloured border of the bar: makes it stand out next to Claude's own message box
+BORDER_COLORS = {"blue": (64, 156, 255), "green": (52, 199, 89), "yellow": (255, 204, 0),
+                 "orange": ACCENT, "pink": (255, 85, 160)}
+BORDER_WIDTHS = {"thin": 2, "medium": 3, "thick": 4}     # logical px; the microphone's picture starts at 4
+
 
 def hex_of(rgb: tuple[int, int, int]) -> str:
     return "#%02x%02x%02x" % rgb
@@ -47,13 +52,17 @@ def _down(img: Image.Image, w: int, h: int) -> Image.Image:
     return img.resize((w, h), Image.LANCZOS)
 
 
-def bar_background(w: int, h: int, radius: float, k: float, grip_x: float) -> Image.Image:
-    """The bar: rounded rectangle with a thin border and the drag dots; outside it — KEY."""
+def bar_background(w: int, h: int, radius: float, k: float, grip_x: float,
+                   border: tuple[str, str] | None = None) -> Image.Image:
+    """The bar: rounded rectangle with a thin border and the drag dots; outside it — KEY.
+    border — (colour, width) names of a coloured border instead of the thin grey one."""
     W, H, R = w * SS, h * SS, radius * SS
-    bw = max(1, round(k)) * SS
+    line, bw = BAR_BORDER, max(1, round(k)) * SS
+    if border is not None:
+        line, bw = BORDER_COLORS[border[0]], int(BORDER_WIDTHS[border[1]] * k) * SS
     big = Image.new("RGB", (W, H), EDGE)
     d = ImageDraw.Draw(big)
-    d.rounded_rectangle((0, 0, W - 1, H - 1), R, fill=BAR_BORDER)
+    d.rounded_rectangle((0, 0, W - 1, H - 1), R, fill=line)
     d.rounded_rectangle((bw, bw, W - 1 - bw, H - 1 - bw), max(0, R - bw), fill=BAR_BG)
     # drag handle: 2 columns x 3 rows of dots, vertically centred on the first line
     cy = H / 2 if h <= 70 * k else H - 32 * k * SS

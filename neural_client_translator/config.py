@@ -62,6 +62,9 @@ class Settings:
     float_button: bool = True         # round always-on-top button that starts/stops recording
     float_x: int = -1                 # its saved screen position; -1 = default (right edge, centred)
     float_y: int = -1
+    bar_border: bool = False          # coloured border of the input bar
+    bar_border_color: str = "blue"    # see bar_art.BORDER_COLORS
+    bar_border_width: str = "medium"  # see bar_art.BORDER_WIDTHS
     # back-translation of Claude replies (no Claude tokens)
     hotkey_reply: str = "ctrl+alt+r"  # translate the text the user copied
     hotkey_last_reply: str = ""       # translate Claude's reply (= the bar's RU button); "" = no key
@@ -113,6 +116,8 @@ CHOICES = {
     "insert_target": ("claude", "active"),
     "tts_engine": ("neural", "windows"),
     "tts_voice": ("female", "male"),
+    "bar_border_color": ("blue", "green", "yellow", "orange", "pink"),
+    "bar_border_width": ("thin", "medium", "thick"),
 }
 CHOICES["reply_consent"] = ("", "yes", "no")
 
@@ -120,6 +125,11 @@ CHOICES["reply_consent"] = ("", "yes", "no")
 def auto_allowed(s) -> bool:
     """Replies go to the translator by themselves only when automatic translation is on and the user said yes."""
     return bool(getattr(s, "reply_auto", False)) and getattr(s, "reply_consent", "yes") == "yes"
+
+
+def bar_border_of(s) -> tuple[str, str] | None:
+    """(colour, width) of the input bar's coloured border, None when it is off."""
+    return (s.bar_border_color, s.bar_border_width) if s.bar_border else None
 
 
 RANGES = {"max_record_seconds": (5, 3600), "reply_count": (0, 3), "tts_rate": (-50, 100)}

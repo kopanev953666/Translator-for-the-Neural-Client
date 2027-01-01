@@ -120,7 +120,8 @@ class InputBar:
                  reply_tip: str = TIPS["reply"],
                  reply_counts: dict[int, str] | None = None,
                  get_reply_count: Callable[[], int] | None = None,
-                 on_reply_count: Callable[[int], None] | None = None):
+                 on_reply_count: Callable[[int], None] | None = None,
+                 border: tuple[str, str] | None = None):
         import tkinter as tk
         import tkinter.font as tkfont
         self.root = root
@@ -129,6 +130,7 @@ class InputBar:
         # right-click on the reply button: how many last replies it translates
         self.reply_counts = reply_counts or {}
         self.get_reply_count, self.on_reply_count = get_reply_count, on_reply_count
+        self.border = border                   # (colour, width) of the coloured border; None — the grey line
         self._buttons: dict[str, tuple] = {}   # name -> (cx, cy, r[, half_width]), set by _draw
         self._btn_down: str | None = None
         self._hover_btn: str | None = None
@@ -500,6 +502,12 @@ class InputBar:
         self._photos = {k: v for k, v in self._photos.items() if k[0] != "reply"}
         self._draw()
 
+    def set_border(self, border: tuple[str, str] | None) -> None:
+        """Coloured border (settings): (colour, width) or None for the usual thin grey line."""
+        if border != self.border:
+            self.border = border
+            self._draw()
+
     def _photo(self, key, make):
         ph = self._photos.get(key)
         if ph is None:
@@ -512,7 +520,8 @@ class InputBar:
         c, k = self.canvas, self.k
         c.delete("shape")
         W, H = self.w, self.h
-        bg = self._photo(("bg", W, H), lambda: art.bar_background(W, H, CORNER * k, k, PAD * k + 6 * k))
+        bg = self._photo(("bg", W, H, self.border),
+                         lambda: art.bar_background(W, H, CORNER * k, k, PAD * k + 6 * k, self.border))
         c.create_image(0, 0, anchor="nw", image=bg, tags=("shape",))
         my = H - HEIGHT * k / 2
         hov = self._hover_btn

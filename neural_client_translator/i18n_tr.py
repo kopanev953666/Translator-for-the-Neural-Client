@@ -341,4 +341,13 @@ T: dict[str, str] = {
     "Переводчик по умолчанию": "Varsayılan çevirmen",
     "Если онлайн не отвечает": "Çevrimiçi yanıt vermezse",
     "Какой офлайн-переводчик включится вместо него": "Yerine hangi çevrimdışı çevirmen geçecek",
+    "Цветная рамка строки ввода": "Giriş çubuğunda renkli çerçeve",
+    "Синяя": "Mavi",
+    "Зелёная": "Yeşil",
+    "Жёлтая": "Sarı",
+    "Оранжевая": "Turuncu",
+    "Розовая": "Pembe",
+    "Тонкая": "İnce",
+    "Средняя": "Orta",
+    "Толстая": "Kalın",
 }

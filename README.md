@@ -137,6 +137,7 @@ Windows может предупредить, что издатель неизв�
 - После вставки строка очищается. Если Claude не найден или перевод не удался — текст остаётся в строке.
 - **Перетаскивание** — за точки слева (или за пустой край); программа запомнит место.
 - Скрыть или вернуть строку — меню значка в трее или галочка в «Настройках».
+- **Цветная рамка** — чтобы не путать строку с полем самого Claude: «Настройки» → «Цветная рамка строки ввода», там же цвет (синяя, зелёная, жёлтая, оранжевая, розовая) и толщина. По умолчанию выключена.
 
 ## Перевод ответов Claude на ваш язык
 
@@ -320,6 +321,8 @@ Hotkeys are the same with Mac names: Ctrl = Control, Alt = Option, Win = Command
 3. Press **Ctrl+Alt+Space** again. In a couple of seconds the translation appears in Claude's input box. Check it and press Enter yourself.
 
 Or type the text in the input bar and press **Enter**: the translation goes into Claude the same way. **Shift+Enter** starts a new line.
+
+If you tend to type into Claude's own box by mistake, turn on **Colored border of the input bar** in Settings: five colors, three widths. It is off by default.
 
 ### Hotkeys
 

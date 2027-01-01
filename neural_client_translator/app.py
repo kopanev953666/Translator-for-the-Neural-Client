@@ -24,7 +24,7 @@ MAC = sys.platform == "darwin"     # macOS: system parts from macos.py / mac_*.p
 
 from . import autostart, donate, i18n, pipeline, precise_translate
 from .audio import Recorder
-from .config import APP_DIR, LANGUAGES, MODELS_DIR, Settings, auto_allowed, load_settings, save_settings
+from .config import bar_border_of, APP_DIR, LANGUAGES, MODELS_DIR, Settings, auto_allowed, load_settings, save_settings
 from .errors import InsertError, VTError
 from .hotkeys import ACTIONS, MODIFIERS, hotkey_conflict, hotkey_map, hotkey_problem, normalize_hotkey, pretty_hotkey
 
@@ -58,6 +58,9 @@ VOICES = {"neural:female": _T("Естественный, женский (Microso
           "windows:female": _T("Голос Windows (без интернета, звучит менее естественно)")}
 REPLY_COUNTS = {0: _T("Авто: короткие ответы — до пяти, длинный — один"), 1: _T("Последний ответ"),
                 2: _T("Два последних ответа"), 3: _T("Три последних ответа")}
+BORDER_COLORS = {"blue": _T("Синяя"), "green": _T("Зелёная"), "yellow": _T("Жёлтая"),
+                 "orange": _T("Оранжевая"), "pink": _T("Розовая")}
+BORDER_WIDTHS = {"thin": _T("Тонкая"), "medium": _T("Средняя"), "thick": _T("Толстая")}
 RATES = {-20: _T("Медленнее"), 0: _T("Обычная"), 20: _T("Быстрее"), 40: _T("Ещё быстрее")}
 TRANSLATORS = {"auto": _T("Авто: Яндекс, если есть ключ, иначе бесплатный"),
                "yandex": _T("Только Яндекс (нужен ключ)"),
@@ -1221,6 +1224,21 @@ class SettingsWindow:
         ttk.Checkbutton(f, text=_T("Строка ввода с микрофоном поверх всех окон"), variable=self.float_var).grid(
             row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
         self._row += 1
+        self.border_var = tk.BooleanVar(value=s.bar_border)
+        bf = ttk.Frame(f)
+        bf.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        ttk.Checkbutton(bf, text=_T("Цветная рамка строки ввода"), variable=self.border_var,
+                        command=self._border_changed).pack(side="left")
+        self.border_color_var = tk.StringVar(value=BORDER_COLORS[s.bar_border_color])
+        self.border_width_var = tk.StringVar(value=BORDER_WIDTHS[s.bar_border_width])
+        self.border_boxes = []
+        for var, names in ((self.border_color_var, BORDER_COLORS), (self.border_width_var, BORDER_WIDTHS)):
+            cb = ttk.Combobox(bf, textvariable=var, values=list(names.values()), state="readonly", width=14)
+            cb.bind("<MouseWheel>", lambda e: "break")
+            cb.pack(side="left", padx=(10, 0))
+            self.border_boxes.append(cb)
+        self._border_changed()
+        self._row += 1
         self.update_var = tk.BooleanVar(value=s.update_check)
         upd = ttk.Frame(f)
         upd.grid(row=self._row, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -1279,6 +1297,11 @@ class SettingsWindow:
         w.geometry(f"+{(sw - w.winfo_width()) // 2}+{max(0, (sh - w.winfo_height()) // 3)}")
         w.lift()
         w.focus_force()
+
+    def _border_changed(self) -> None:
+        """Colour and width matter only while the border is on."""
+        for box in self.border_boxes:
+            box.state(["!disabled", "readonly"] if self.border_var.get() else ["disabled"])
 
     def _lang_label(self, code: str) -> str:
         return f"{LANGUAGES.get(code, code)} ({code})"
@@ -1477,6 +1500,9 @@ class SettingsWindow:
             max_record_seconds=max_s,
             autostart=bool(self.auto_var.get()),
             float_button=bool(self.float_var.get()),
+            bar_border=bool(self.border_var.get()),
+            bar_border_color=self._key_of(BORDER_COLORS, self.border_color_var.get(), "blue"),
+            bar_border_width=self._key_of(BORDER_WIDTHS, self.border_width_var.get(), "medium"),
             update_check=bool(self.update_var.get()),
             reply_auto=bool(self.reply_auto_var.get()),
             reply_consent="yes" if self.reply_auto_var.get() else cur.reply_consent,
@@ -1693,7 +1719,7 @@ class App:
             position=pos, work_area=lambda: _work_area(self.root), scale=k,
             on_reply=self._bar_reply, reply_label=reply_label(s.source_lang), reply_tip=reply_tip(s.source_lang),
             reply_counts=REPLY_COUNTS, get_reply_count=lambda: self.controller.settings.reply_count,
-            on_reply_count=self.set_reply_count)
+            on_reply_count=self.set_reply_count, border=bar_border_of(s))
 
     def _bar_mic(self) -> None:
         """Microphone in the bar: start dictation into the field; while recording — stop (text into the field)."""
@@ -1758,6 +1784,7 @@ class App:
     def sync_button(self) -> None:
         lang = self.controller.settings.source_lang
         self.button.set_reply_label(reply_label(lang), reply_tip(lang))
+        self.button.set_border(bar_border_of(self.controller.settings))
         if self.controller.settings.float_button:
             if not self.button.visible:
                 self.button.show()

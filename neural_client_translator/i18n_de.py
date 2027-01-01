@@ -341,4 +341,13 @@ T: dict[str, str] = {
     "Переводчик по умолчанию": "Standardübersetzer",
     "Если онлайн не отвечает": "Wenn online ausfällt",
     "Какой офлайн-переводчик включится вместо него": "Welcher Offline-Übersetzer dann einspringt",
+    "Цветная рамка строки ввода": "Farbiger Rahmen der Eingabeleiste",
+    "Синяя": "Blau",
+    "Зелёная": "Grün",
+    "Жёлтая": "Gelb",
+    "Оранжевая": "Orange",
+    "Розовая": "Rosa",
+    "Тонкая": "Dünn",
+    "Средняя": "Mittel",
+    "Толстая": "Dick",
 }
