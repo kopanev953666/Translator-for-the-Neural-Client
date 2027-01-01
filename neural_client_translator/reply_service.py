@@ -3,7 +3,8 @@
 Three ways in, one worker:
 - translate_last_reply(): the bar button / tray — reads the last finished reply (reply_reader) and translates it;
 - translate_clipboard(): the hotkey — translates whatever text the user copied (Ctrl+C) before;
-- the auto watcher (setting reply_auto): when Claude finishes a whole turn, translates its last reply.
+- the auto watcher (setting reply_auto): when Claude finishes a whole turn, translates its last reply; when Claude
+  stops in the middle of it to ask a question, translates the question card.
 UI calls go through `post(fn, *args)` (Tk main thread); network and UI Automation run on worker threads.
 """
 
@@ -23,7 +24,7 @@ from typing import Callable
 from . import reply_reader
 from .errors import VTError
 from .hotkeys import pretty_hotkey
-from .reply_render import box_markdown, is_card
+from .reply_render import MARK_CHECK, MARK_RADIO, box_markdown, is_card
 from .reply_translate import translate_card, translate_markdown
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,52 @@ def split_blocks(markdown: str) -> list[str]:
         else:
             out.extend(b.strip("\n") for b in text.split("\n\n") if b.strip())
     return out
+
+
+QUESTION_LEAD = 800         # so many characters Claude wrote right before its question are translated with it
+
+
+def question_part(turn: str) -> tuple[str, str]:
+    """(the question card at the end of the turn's text, the card with the paragraphs right before it).
+    Both "" when the text has no card with answer options."""
+    blocks = split_blocks(turn)
+    at = next((i for i in range(len(blocks) - 1, -1, -1) if is_card(blocks[i])
+               and any(f"- {mark} " in blocks[i] for mark in (MARK_CHECK, MARK_RADIO))), None)
+    if at is None:
+        return "", ""
+    first, room = at, QUESTION_LEAD
+    while first and not is_card(blocks[first - 1]) and len(blocks[first - 1]) <= room:
+        first -= 1
+        room -= len(blocks[first])
+    return blocks[at], "\n\n".join(blocks[first:at + 1])
+
+
+class QuestionWatcher:
+    """Offers each question card once: when two looks in a row saw the same one (it is drawn to the end).
+    The next question of the same card is another card; a card left for another chat and opened again is still the same one.
+    Answered (gone from its own chat), it may be asked again in the same words: that is a new question."""
+
+    def __init__(self):
+        self.done = self._last = self._title = ""
+        self._gone = 0                 # looks in a row without the card in its own chat
+
+    def feed(self, card: str, title: str = "") -> bool:
+        same, self._last = card == self._last, card
+        if card:
+            self._gone = 0
+            if card == self.done:
+                self._title = title
+        elif title and title == self._title:
+            self._gone += 1
+            if self._gone >= QUIET_POLLS:        # once may be a look at a chat just being opened
+                self.done = ""
+        if not card or not same or card == self.done:
+            return False
+        self.done, self._title = card, title
+        return True
+
+    def retry(self) -> None:
+        self.done = ""
 
 
 MSG_TRANSLATING = _T("Перевожу…")
@@ -191,13 +238,24 @@ class ReplyService:
         part = read_partial()
         if part.status != reply_reader.OK or not part.running or not part.text.strip():
             return False
+        self._translate_blocks(part.text, MSG_QUESTION if getattr(part, "question", False) else MSG_PARTIAL)
+        return True
+
+    def translate_question(self, text: str) -> bool:
+        """Automatic: the question Claude is waiting with. False when another translation is running."""
+        return self._start(lambda: self._translate_blocks(text, MSG_QUESTION, auto=True), quiet=True)
+
+    def _translate_blocks(self, text: str, note: str, auto: bool = False) -> None:
+        """Text read from the window, paragraph by paragraph; the ones translated before are not sent again."""
         s = self.get_settings()
         translator = _Tracked(self.make_translator(s))
         src, dst = s.target_lang, s.source_lang
-        self.post(lambda: self.window().show_message(MSG_TRANSLATING))
+        if not auto:
+            self.post(lambda: self.window().show_message(MSG_TRANSLATING))
         out = []
+        began = time.monotonic()
         try:
-            for block in split_blocks(part.text[:MAX_CHARS]):
+            for block in split_blocks(text[:MAX_CHARS]):
                 key = (src, dst, block)
                 if key not in self._partial_cache:
                     tr = lambda x: _send(translator, x, src, dst)
@@ -206,15 +264,14 @@ class ReplyService:
                 out.append(self._partial_cache[key])
         except VTError as e:
             self._show_error(str(e))
-            return True
+            return
         if len(self._partial_cache) > 400:
             self._partial_cache.clear()
         used = getattr(translator, "last_used", "") or getattr(translator, "name", "")
-        note = MSG_QUESTION if getattr(part, "question", False) else MSG_PARTIAL
         footer = " · ".join(x for x in (note, _T("Переводчик: {used}", used=used) if used else "") if x)
-        result = "\n\n".join(out)
-        self.post(lambda: self.window().show_translation(result, footer, engines=translator.engines))
-        return True
+        log.info("unfinished reply translated in %.1f s: %s", time.monotonic() - began, ", ".join(translator.engines))
+        self._show_result("\n\n".join(out), footer, translator.engines, auto,
+                          speak=auto and bool(getattr(s, "reply_speak_auto", False)))
 
     def _finished_reply_job(self, auto: bool) -> None:
         if not auto:
@@ -276,13 +333,14 @@ class ReplyService:
             footer += _T(" · показаны первые {limit} символов", limit=limit) + (_T(" каждого ответа") if len(texts) > 1 else "")
         if note:
             footer = f"{note} · {footer}" if footer else note
-        speak = bool(getattr(s, "reply_speak_auto", False))
+        self._show_result(result, footer, translator.engines, auto, bool(getattr(s, "reply_speak_auto", False)))
 
+    def _show_result(self, result: str, footer: str, engines: list[str], auto: bool, speak: bool = False) -> None:
         def show():
             if auto and not auto_allowed(self.get_settings()):
                 return               # automatic translation was turned off meanwhile: nothing pops up
             w = self.window()
-            w.show_translation(result, footer, engines=translator.engines)
+            w.show_translation(result, footer, engines=engines)
             if speak:
                 try:
                     w.speak_now()
@@ -311,7 +369,8 @@ class ReplyService:
         self._watch_thread = self._watch_stop = None
 
     def _watch(self, stop: threading.Event) -> None:
-        watcher = TurnWatcher()
+        watcher, questions = TurnWatcher(), QuestionWatcher()
+        open_question = getattr(self.reader, "open_question", None)
         started, turn, tries = "", 0, 0
         seen = None
         while not stop.wait(WATCH_INTERVAL):
@@ -337,6 +396,12 @@ class ReplyService:
                 log.info("automatic translation: Claude has finished (%s)", rid)
                 if not self.translate_last_reply(auto=True):
                     watcher.retry(rid)   # busy with another translation: this reply is not done, try again
+            elif open_question is not None:      # Claude waits for an answer: its turn does not end
+                card, text = question_part(open_question()) if running else ("", "")
+                if questions.feed(card, where[0] if where else ""):
+                    log.info("automatic translation: Claude asks a question")
+                    if not self.translate_question(text):
+                        questions.retry()
 
 
 def is_unnumbered(reply_id: str) -> bool:

@@ -130,6 +130,8 @@ class Element:
         if self.role == "AXGroup" and self.subrole == "AXApplicationGroup" and (
                 self._is_message_list() or self._holds_articles()):
             return GROUP, "feed"
+        if self.role == "AXGroup" and "group/answer" in self.CurrentClassName.split():
+            return LISTITEM, "listitem"      # an answer of a question card: on macOS a plain group in the list
         return _ROLES.get(self.role, (GROUP, ""))
 
     def _holds_articles(self) -> bool:

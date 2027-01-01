@@ -623,6 +623,23 @@ def read_unfinished() -> UnfinishedRead:
         return UnfinishedRead(False, status=FAILED)
 
 
+def open_question() -> str:
+    """Claude's question card waiting for an answer, as text of the current turn up to it; "" when there is none.
+    For the automatic translation, looked at every second: presses and scrolls nothing. Never raises."""
+    if _no_access():
+        return ""
+    hwnd = _claude_hwnd()
+    if not hwnd:
+        return ""
+    try:
+        with _Session() as s:
+            root = s.uia.ElementFromHandle(hwnd)
+            return _turn_text(s, root) if s.question_card(root) is not None else ""
+    except Exception:
+        log.exception("reading the question card failed")
+        return ""
+
+
 def _turn_text(s, root) -> str:
     """Markdown of the text Claude has written so far in the current turn."""
     feed = s.feed(root)
